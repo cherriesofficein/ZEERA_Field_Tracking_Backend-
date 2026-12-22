@@ -16,12 +16,12 @@ async function register(config, body, file, key, token) {
   const request_digest = hash(JSON.stringify([body,hash(file.buffer)]));
   const existing = await Registration.findOne({ credential_digest }).select('+request_digest +verification_digest');
   if (existing) {
-    if (existing.request_digest !== request_digest || existing.verification_digest !== hash(token)) throw conflict();
+    if (existing.request_digest !== request_digest || existing.verification_digest !== hash(token)) throw new ApiError(409,'IDEMPOTENCY_CONFLICT','This submission key belongs to another request. Start a new submission with a new key.');
     return receipt(existing, credential);
   }
   if (await Registration.exists({ $or: [{email:body.email},{mobile_number:body.mobile_number}] })) throw conflict();
   if (!config.CLOUDINARY_CLOUD_NAME || !config.CLOUDINARY_API_KEY || !config.CLOUDINARY_API_SECRET) throw new ApiError(503,'SELFIE_STORAGE_UNCONFIGURED','Cloudinary selfie storage configuration is missing.');
-  await requireVerifiedMobile(body.mobile_number, token, key);
+  await requireVerifiedMobile(body.mobile_number, token);
   const options = { cloud_name:config.CLOUDINARY_CLOUD_NAME, api_key:config.CLOUDINARY_API_KEY, api_secret:config.CLOUDINARY_API_SECRET, secure:true };
   const public_id = 'zeera-enrolment/' + randomUUID();
   let saved = false;
@@ -59,6 +59,7 @@ async function status(credential) {
     ...(application.status === 'correction_required' ? {correction_fields:application.correction_fields,correction_reason:application.correction_reason}: {})};
 }
 module.exports = {register,status};
+
 
 
 

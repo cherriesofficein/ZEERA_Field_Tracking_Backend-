@@ -13,5 +13,6 @@ In Postman choose form-data, use Text for the three contact fields and File for 
 3. POST /api/v1/auth/register using the previous multipart fields and the headers Authorization: Bearer <registration_token> and Idempotency-Key: <UUID v4>. Keep both values unchanged when retrying the same submission.
 4. Registration returns a separate application credential for status lookup.
 
-Configure TWOFACTOR_API_KEY and optionally TWOFACTOR_TEMPLATE privately in .env. OTP expires after five minutes, with 20 verification attempts, a 60-second resend cooldown, and up to 10 sends per mobile per rolling hour. Registration proof expires after 15 minutes and is bound to the verified mobile and first submission key.
+Configure TWOFACTOR_API_KEY and optionally TWOFACTOR_TEMPLATE privately in .env. OTP expires after five minutes, with 20 verification attempts, a 60-second resend cooldown, and up to 10 sends per mobile per rolling hour. Registration proof expires after 15 minutes and is bound to the verified mobile.
+
 

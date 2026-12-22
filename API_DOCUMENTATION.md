@@ -112,7 +112,7 @@ OTP must be a string of 4–8 digits. Preserve leading zeroes.
 }
 ```
 
-The token is valid for 15 minutes, bound to the verified mobile number and the first registration submission key. The app must pass it automatically in the registration Authorization header. Do not display it or log it. A consumed OTP cannot be verified again.
+The token is valid for 15 minutes, bound to the verified mobile number. The app must pass it automatically in the registration Authorization header. Do not display it or log it. A consumed OTP cannot be verified again.
 
 ## 4. Register employee
 
@@ -238,7 +238,7 @@ All application errors use this shape:
 | 401 | INVALID_REGISTRATION_TOKEN, REGISTRATION_TOKEN_EXPIRED | Repeat mobile verification |
 | 401 | UNAUTHORIZED | Application credential invalid; contact support |
 | 409 | REGISTRATION_CONFLICT | Contact account support |
-| 409 | REGISTRATION_KEY_CHANGED | Reuse original submission key |
+| 409 | IDEMPOTENCY_CONFLICT | Use a fresh UUID for a different submission |
 | 413 | INVALID_UPLOAD, BODY_TOO_LARGE | Reduce image / request size |
 | 415 | INVALID_CONTENT_TYPE, UNSUPPORTED_ENCODING | Correct request encoding |
 | 422 | SELFIE_QUALITY | Retake a well-lit clear selfie |
@@ -255,5 +255,6 @@ Preserve form state during retries. Keep the application credential separate fro
 ## Postman collection
 
 Import ZEERA_Field_Tracking.postman_collection.json. Set collection variable baseUrl to the actual hosted API base URL. Enter authorised name, email and phone in collection variables, choose the selfie file in the registration request, and run send OTP, verify OTP, register, status in order. The scripts store challenge ID, registration token and application credential automatically. Enter the real received OTP before verification. Use a fresh submission key only for a new registration attempt. Example payloads in this document are illustrative and do not create any data by themselves.
+
 
 

@@ -19,18 +19,18 @@ async function verify(config, challengeId, otp) {
   if (!result.matchedCount || challenge.purpose !== 'REGISTER') throw new ApiError(401,'INVALID_CHALLENGE','Invalid challenge.');
   return { registration_token:token, expiresAt };
 }
-async function requireVerifiedMobile(mobile, token, key) {
-  const result = await Challenge.findOneAndUpdate(
-    { mobile, purpose:'REGISTER', state:'CONSUMED', registrationDigest:digest(token),
-      registrationExpiresAt:{$gt:new Date()}, $or:[{ registrationKey:{$exists:false} },{ registrationKey:digest(key) }] },
-    { $set:{registrationKey:digest(key)} }, {returnDocument:'after'}
-  );
-  if (!result) {
-    const challenge = await Challenge.findOne({ mobile, purpose:'REGISTER', state:'CONSUMED', registrationDigest:digest(token) }).select('registrationExpiresAt +registrationKey').lean();
-    if (challenge?.registrationExpiresAt <= new Date()) throw new ApiError(401,'REGISTRATION_TOKEN_EXPIRED','Mobile verification expired. Request a new OTP.');
-    if (challenge?.registrationKey && challenge.registrationKey !== digest(key)) throw new ApiError(409,'REGISTRATION_KEY_CHANGED','Reuse the original Idempotency-Key for this registration.');
-    throw new ApiError(401,'INVALID_REGISTRATION_TOKEN','Use the registration_token issued for this mobile number.');
+async function requireVerifiedMobile(mobile, token) {
+  const challenge = await Challenge.findOne({
+    mobile, purpose: 'REGISTER', state: 'CONSUMED',
+    registrationDigest: digest(token),
+  }).select('registrationExpiresAt').lean();
+  if (!challenge) {
+    throw new ApiError(401, 'INVALID_REGISTRATION_TOKEN', 'Use the registration_token issued for this mobile number.');
+  }
+  if (!challenge.registrationExpiresAt || challenge.registrationExpiresAt <= new Date()) {
+    throw new ApiError(401, 'REGISTRATION_TOKEN_EXPIRED', 'Mobile verification expired. Request a new OTP.');
   }
 }
 module.exports = {send,verify,requireVerifiedMobile};
+
 
