@@ -17,6 +17,7 @@ const schema = z.object({
     .transform(Number)
     .pipe(z.int().max(65535))
     .default(3000),
+  HOST: z.enum(['127.0.0.1', '0.0.0.0']).optional(),
   TRUST_PROXY: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   CORS_ORIGINS: z.string().trim().default('')
     .transform(value => value ? value.split(',') : [])
@@ -58,10 +59,11 @@ function loadConfig() {
     const keys = result.error.issues.map(issue => issue.path[0]);
     throw new Error('Missing or invalid configuration for ' + [...new Set(keys)].join(', '));
   }
-  return result.data;
+  return { ...result.data, HOST: result.data.HOST ?? (process.env.RENDER === 'true' ? '0.0.0.0' : '127.0.0.1') };
 }
 
 module.exports = { loadConfig };
+
 
 
 

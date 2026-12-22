@@ -45,7 +45,7 @@ async function start() {
     keepAliveTimeout: 5000,
   }, app);
 
-  server.listen(config.PORT, '127.0.0.1');
+  server.listen(config.PORT, config.HOST);
   await once(server, 'listening');
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
@@ -59,4 +59,5 @@ start().catch(error => {
   process.exitCode = 1;
   return shutdown();
 });
+
 
