@@ -1,0 +1,219 @@
+﻿{
+  "info": {
+    "name": "ZEERA Field Executive API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Current registration APIs. Use real authorised inputs. Set baseUrl to your Render URL including /api/v1."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api/v1"
+    },
+    {
+      "key": "fullName",
+      "value": ""
+    },
+    {
+      "key": "mobileNumber",
+      "value": ""
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "otp",
+      "value": ""
+    },
+    {
+      "key": "challengeId",
+      "value": ""
+    },
+    {
+      "key": "registrationToken",
+      "value": ""
+    },
+    {
+      "key": "submissionKey",
+      "value": ""
+    },
+    {
+      "key": "applicationCredential",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "02 Send OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/send-otp",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"mobile_number\": \"{{mobileNumber}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 202) {",
+              "  pm.collectionVariables.set('challengeId', pm.response.json().data.challengeId);",
+              "  pm.collectionVariables.unset('registrationToken');",
+              "  pm.collectionVariables.unset('submissionKey');",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Verify OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/verify-otp",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"otp\": \"{{otp}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  pm.collectionVariables.set('registrationToken', pm.response.json().data.registration_token);",
+              "  pm.collectionVariables.set('submissionKey', pm.variables.replaceIn('{{$guid}}'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Register employee",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{registrationToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{submissionKey}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/register",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "full_name",
+              "value": "{{fullName}}",
+              "type": "text"
+            },
+            {
+              "key": "email",
+              "value": "{{email}}",
+              "type": "text"
+            },
+            {
+              "key": "mobile_number",
+              "value": "{{mobileNumber}}",
+              "type": "text"
+            },
+            {
+              "key": "selfie",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 202) {",
+              "  pm.collectionVariables.set('applicationCredential', pm.response.json().data.application_credential);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Registration status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{applicationCredential}}",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/auth/registration-status"
+      }
+    },
+    {
+      "name": "06 Card login — pending integration",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/auth/login/card",
+        "description": "Currently returns 503 LOGIN_UNAVAILABLE."
+      }
+    },
+    {
+      "name": "07 Biometric login — pending integration",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/auth/login",
+        "description": "Currently returns 503 LOGIN_UNAVAILABLE."
+      }
+    }
+  ]
+}

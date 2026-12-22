@@ -9,7 +9,7 @@ const { digest } = require('../utils/tokens');
 const lifetime = 300;
 const cooldown = 60;
 const hour = 3600_000;
-const maxSends = 20;
+const maxSends = 10;
 const maxAttempts = 20;
 
 function invalid() {
@@ -126,5 +126,6 @@ async function consumeChallenge(config, challengeId, otp) {
 }
 
 module.exports = { sendChallenge, resendChallenge, requestChallenge, consumeChallenge };
+
 
 
