@@ -3,6 +3,7 @@ const cloudinary = require('cloudinary').v2;
 const Registration = require('../models/registration.model');
 const { requireVerifiedMobile } = require('./registration-otp.service');
 const { ApiError } = require('../utils/api-error');
+const { validateEnrollmentPhoto } = require('../utils/selfie-validation');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const unavailable = () => new ApiError(503,'REGISTRATION_UNAVAILABLE','Registration temporarily unavailable.');
 const conflict = () => new ApiError(409,'REGISTRATION_CONFLICT','Contact account support.');
@@ -29,11 +30,7 @@ async function register(config, body, file, key, token) {
     const result = await new Promise((resolve,reject) => {
       cloudinary.uploader.upload_stream({...options, public_id, type:'authenticated', resource_type:'image', overwrite:false, faces:true, allowed_formats:['jpg','png'], quality_analysis:true, timeout:20000}, (err,data)=>err?reject(unavailable()):resolve(data)).end(file.buffer);
     });
-    if (result.type !== 'authenticated' || !Array.isArray(result.faces) || result.faces.length !== 1 ||
-        result.width < 320 || result.height < 320 || result.faces[0][2] < 100 || result.faces[0][3] < 100 ||
-        typeof result.quality_analysis?.focus !== 'number' || result.quality_analysis.focus < 0.5) {
-      throw new ApiError(422,'SELFIE_QUALITY','Submit a clear selfie containing one visible face.');
-    }
+    validateEnrollmentPhoto(result);
     const application = await Registration.create({...body, application_reference: randomUUID(), credential_digest, request_digest, verification_digest:hash(token), selfie_asset:public_id});
     saved = true;
     return receipt(application,credential);
@@ -59,6 +56,7 @@ async function status(credential) {
     ...(application.status === 'correction_required' ? {correction_fields:application.correction_fields,correction_reason:application.correction_reason}: {})};
 }
 module.exports = {register,status};
+
 
 
 
