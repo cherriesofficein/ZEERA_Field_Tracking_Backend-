@@ -3,6 +3,7 @@ import hmac
 import io
 import logging
 import os
+import re
 import threading
 
 import numpy as np
@@ -11,7 +12,7 @@ from flask import Flask, jsonify, request
 DeepFace = None
 from waitress import serve
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 12_000_000
 KEY = os.environ.get("FACE_SERVICE_KEY", "")
 if len(KEY) < 32:
@@ -86,10 +87,15 @@ def verify():
         return jsonify(code="UNAUTHORIZED"), 401
     if not model_ready.is_set():
         return jsonify(code="VERIFICATION_UNAVAILABLE"), 503
+    request_id = request.headers.get("X-Request-ID", "")
+    if not re.fullmatch(r"[a-f0-9-]{36}", request_id):
+        request_id = "unknown"
     if not inference_lock.acquire(blocking=False):
+        print("Face verification busy request_id=" + request_id, flush=True)
         return jsonify(code="VERIFICATION_BUSY"), 503
     try:
         try:
+            print("Face verification decoding request_id=" + request_id, flush=True)
             reference, reference_hash = decode_image(request.files.get("reference"))
             capture, capture_hash = decode_image(request.files.get("selfie"))
         except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
@@ -97,6 +103,7 @@ def verify():
         if reference_hash == capture_hash:
             return reject()
         try:
+            print("Face verification detecting request_id=" + request_id, flush=True)
             reference_faces = DeepFace.extract_faces(
                 reference, detector_backend=DETECTOR, enforce_detection=True
             )
@@ -112,6 +119,7 @@ def verify():
         area = face.get("facial_area", {})
         if face.get("is_real") != True or min(area.get("w", 0), area.get("h", 0)) < 100:
             return reject()
+        print("Face verification matching request_id=" + request_id, flush=True)
         result = DeepFace.verify(
             img1_path=reference, img2_path=capture, model_name=MODEL,
             detector_backend=DETECTOR, distance_metric="cosine",
@@ -119,9 +127,10 @@ def verify():
         )
         if result.get("verified") != True:
             return reject()
+        print("Face verification completed request_id=" + request_id, flush=True)
         return jsonify(verified=True, capture_digest=capture_hash)
     except Exception as error:
-        app.logger.error("Verification failed: %s", type(error).__name__)
+        app.logger.error("Verification failed: request_id=%s type=%s", request_id, type(error).__name__)
         return jsonify(code="VERIFICATION_UNAVAILABLE"), 503
     finally:
         inference_lock.release()
@@ -131,3 +140,5 @@ if __name__ == "__main__":
     # Bind the HTTP port while weights initialize; readiness is checked separately.
     threading.Thread(target=load_models, daemon=True).start()
     serve(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), threads=2)
+
+

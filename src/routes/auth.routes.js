@@ -71,7 +71,7 @@ router.post('/login',loginLimit,(req,res,next)=>{
   const jpeg=bytes?.subarray(0,3).equals(Buffer.from([255,216,255]));
   const png=bytes?.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
   if (!input.success || (!jpeg && !png)) throw new ApiError(400,'INVALID_INPUT','Provide the challenge ID and a JPEG or PNG selfie.');
-  const data=await completeLogin(req.app.locals.auth,input.data.challenge_id,bytes);
+  const data=await completeLogin(req.app.locals.auth,input.data.challenge_id,bytes,res.locals.requestId);
   res.json({success:true,data,requestId:res.locals.requestId});
 });
 const { authenticate } = require('../middlewares/auth.middleware');
@@ -89,6 +89,7 @@ router.post('/logout', authenticate, async(req,res)=>{
   res.json({success:true,data:{loggedOut:true},requestId:res.locals.requestId});
 });
 module.exports=router;
+
 
 
 

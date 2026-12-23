@@ -67,7 +67,7 @@ async function currentEmployee(challenge, session) {
   return employee;
 }
 
-async function completeLogin(config, challengeId, selfie) {
+async function completeLogin(config, challengeId, selfie, requestId) {
   if (!face.configured(config)) throw new ApiError(503, 'VERIFICATION_UNAVAILABLE', 'Face verification is temporarily unavailable.');
   const now = new Date();
   const challenge = await LoginChallenge.findOneAndUpdate(
@@ -76,7 +76,7 @@ async function completeLogin(config, challengeId, selfie) {
   ).select('+cardDigest').lean();
   if (!challenge) throw new ApiError(401, 'INVALID_CHALLENGE', 'Scan your card again.');
   const employee = await currentEmployee(challenge);
-  const captureDigest = await face.verifyFace(config, employee.selfie_asset, selfie);
+  const captureDigest = await face.verifyFace(config, employee.selfie_asset, selfie, requestId);
   try {
     return await mongoose.connection.transaction(async session => {
       const completion = await LoginChallenge.updateOne({
@@ -104,6 +104,7 @@ async function completeLogin(config, challengeId, selfie) {
 }
 
 module.exports = { verifyCard, completeLogin };
+
 
 
 
