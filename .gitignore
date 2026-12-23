@@ -5,3 +5,7 @@ node_modules/
 *.pem
 *.key
 report.*.json
+
+face-verification/.venv/
+face-verification/__pycache__/
+face-verification/.deepface/

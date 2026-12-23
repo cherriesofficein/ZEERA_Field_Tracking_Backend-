@@ -1,8 +1,9 @@
-'use strict';
+﻿'use strict';
 
 const { randomUUID } = require('node:crypto');
 const Session = require('../models/session.model');
 const Employee = require('../models/employee.model');
+const Registration = require('../models/registration.model');
 const { digest, issueTokens, verifyToken, sessionLifetime } = require('../utils/tokens');
 const { unauthorized } = require('../utils/api-error');
 
@@ -23,12 +24,25 @@ function activeSession({ sid, sub }) {
 
 async function getIdentity(config, token) {
   const claims = verifyToken(config, token, 'access');
-  if (!await Session.exists(activeSession(claims))) throw unauthorized();
-  const employee = await Employee.findOne({ _id: claims.sub }).lean();
-  if (!employee || !Employee.canSignIn(employee)) throw unauthorized();
-  return { employee, sessionId: claims.sid };
+  const session = await Session.findOne({
+    ...activeSession(claims),
+    biometricVerifiedAt: { $type: 'date' },
+  }).lean();
+  if (!session || !Number.isInteger(session.cardVersion) || session.cardVersion < 1) {
+    throw unauthorized();
+  }
+  const employee = await Employee.findOne({
+    _id: claims.sub,
+    status: 'ACTIVE',
+    role: 'EXECUTIVE',
+    card_revoked_at: null,
+    card_version: session.cardVersion,
+  }).lean();
+  if (!employee?.registration || !await Registration.exists({
+    _id: employee.registration, status: 'approved', executive_id: employee.employeeId,
+  })) throw unauthorized();
+  return { employee, sessionId: claims.sid, verifiedAt: session.biometricVerifiedAt };
 }
-
 async function revokeSession(sessionId, employeeId) {
   await Session.updateOne(
     { _id: sessionId, employee: employeeId, revokedAt: null },
@@ -55,3 +69,4 @@ async function refreshSession(config, refreshToken) {
 }
 
 module.exports = { createSession, getIdentity, refreshSession, revokeSession };
+

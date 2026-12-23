@@ -42,18 +42,44 @@ router.get('/registration-status',async(req,res)=>{
   if (!credential) throw new ApiError(401,'UNAUTHORIZED','Invalid application credential.');
   res.json({success:true,data:await service.status(credential[1]),requestId:res.locals.requestId});
 });
-const { verifyCard } = require('../services/card-login.service');
+const { verifyCard, completeLogin } = require('../services/card-login.service');
 const loginLimit = rateLimit({windowMs:15*60000,limit:20,legacyHeaders:false,standardHeaders:'draft-7'});
 router.post('/login/card',loginLimit,async(req,res)=>{
   const input=z.strictObject({card_reference:z.string().trim().regex(/^[a-f0-9]{64}$/i)}).safeParse(req.body);
   if (!input.success) throw new ApiError(400,'INVALID_INPUT','Scan a valid company card QR.');
-  const data=await verifyCard(input.data.card_reference.toLowerCase());
+  const data=await verifyCard(input.data.card_reference.toLowerCase(), req.app.locals.auth);
   res.json({success:true,data,requestId:res.locals.requestId});
 });
-router.post('/login',loginLimit,(req,res)=>{
-  throw new ApiError(503,'LOGIN_UNAVAILABLE','Biometric login integration is pending.');
+const loginUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:1,parts:2,fieldSize:128}}).single('selfie');
+router.post('/login',loginLimit,(req,res,next)=>{
+  if (!req.is('multipart/form-data')) return next(new ApiError(415,'INVALID_CONTENT_TYPE','Use multipart/form-data.'));
+  loginUpload(req,res,error=>next(error?new ApiError(error.code==='LIMIT_FILE_SIZE'?413:400,'INVALID_UPLOAD','Invalid selfie upload.'):undefined));
+},async(req,res)=>{
+  const input=z.strictObject({challenge_id:z.string().regex(/^[a-f0-9]{64}$/)}).safeParse(req.body);
+  const bytes=req.file?.buffer;
+  const jpeg=bytes?.subarray(0,3).equals(Buffer.from([255,216,255]));
+  const png=bytes?.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (!input.success || (!jpeg && !png)) throw new ApiError(400,'INVALID_INPUT','Provide the challenge ID and a JPEG or PNG selfie.');
+  const data=await completeLogin(req.app.locals.auth,input.data.challenge_id,bytes);
+  res.json({success:true,data,requestId:res.locals.requestId});
+});
+const { authenticate } = require('../middlewares/auth.middleware');
+const { revokeSession } = require('../services/session.service');
+router.get('/profile', authenticate, (req,res)=>{
+  const employee = req.auth.employee;
+  res.json({success:true,data:{
+    executive_id:employee.employeeId,full_name:employee.fullName,
+    mobile_number:employee.mobile,email:employee.email,
+    account_status:employee.status,last_login_at:employee.last_login_at ?? req.auth.verifiedAt,
+  },requestId:res.locals.requestId});
+});
+router.post('/logout', authenticate, async(req,res)=>{
+  await revokeSession(req.auth.sessionId,req.auth.employee._id);
+  res.json({success:true,data:{loggedOut:true},requestId:res.locals.requestId});
 });
 module.exports=router;
+
+
 
 
 

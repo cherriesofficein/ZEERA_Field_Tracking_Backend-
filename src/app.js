@@ -38,6 +38,8 @@ function createApp(config) {
     TWOFACTOR_API_KEY: config.TWOFACTOR_API_KEY,
     TWOFACTOR_TEMPLATE: config.TWOFACTOR_TEMPLATE,
     ADMIN_API_KEY: config.ADMIN_API_KEY,
+    FACE_SERVICE_URL: config.FACE_SERVICE_URL,
+    FACE_SERVICE_KEY: config.FACE_SERVICE_KEY,
     REGISTRATION_SECRET: config.REGISTRATION_SECRET,
     CLOUDINARY_CLOUD_NAME: config.CLOUDINARY_CLOUD_NAME,
     CLOUDINARY_API_KEY: config.CLOUDINARY_API_KEY,
@@ -76,6 +78,7 @@ function createApp(config) {
 }
 
 module.exports = { createApp };
+
 
 
 

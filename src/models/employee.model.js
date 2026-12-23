@@ -12,6 +12,7 @@ const employeeSchema = new mongoose.Schema({
   card_reference: { type: String, unique: true, sparse: true, select: false },
   card_version: Number,
   card_revoked_at: { type: Date, default: null },
+  last_login_at: Date,
   mobileVerifiedAt: { type: Date, required: true },
   role: { type: String, required: true, enum: ['EXECUTIVE', 'ADMIN'], default: 'EXECUTIVE' },
   status: {
@@ -25,4 +26,5 @@ employeeSchema.statics.canSignIn = employee =>
   ['PENDING_APPROVAL', 'ACTIVE'].includes(employee.status);
 
 module.exports = mongoose.model('Employee', employeeSchema);
+
 

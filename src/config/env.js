@@ -33,6 +33,14 @@ const schema = z.object({
   CLOUDINARY_API_SECRET: z.string().default(''),
   TWOFACTOR_API_KEY: z.string().trim().max(256).default(''),
   TWOFACTOR_TEMPLATE: z.string().trim().default(''),
+  FACE_SERVICE_URL: z.string().trim().default('').refine(value => {
+    if (!value) return true;
+    const url = URL.parse(value);
+    return Boolean(url && !url.username && !url.password && !url.search && !url.hash &&
+      (url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1','localhost'].includes(url.hostname))) &&
+      (url.pathname === '/' || url.pathname === ''));
+  }).transform(value => value.replace(/\/$/, '')),
+  FACE_SERVICE_KEY: signingKey,
   REGISTRATION_SECRET: signingKey,
   ADMIN_API_KEY: z.string().trim().default(''),
 }).superRefine((config, ctx) => {
@@ -71,6 +79,7 @@ function loadConfig() {
 }
 
 module.exports = { loadConfig };
+
 
 
 

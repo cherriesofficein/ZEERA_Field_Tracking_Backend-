@@ -1,0 +1,54 @@
+﻿'use strict';
+
+const cloudinary = require('cloudinary').v2;
+const { ApiError } = require('../utils/api-error');
+
+function unavailable() {
+  return new ApiError(503, 'VERIFICATION_UNAVAILABLE', 'Face verification is temporarily unavailable.');
+}
+
+function configured(config) {
+  return Boolean(config.FACE_SERVICE_URL && config.FACE_SERVICE_KEY &&
+    config.CLOUDINARY_CLOUD_NAME && config.CLOUDINARY_API_KEY && config.CLOUDINARY_API_SECRET &&
+    config.JWT_ACCESS_SECRET && config.JWT_REFRESH_SECRET);
+}
+
+async function verifyFace(config, asset, selfie) {
+  if (!configured(config)) throw unavailable();
+  try {
+    const url = cloudinary.url(asset, {
+      cloud_name: config.CLOUDINARY_CLOUD_NAME,
+      api_key: config.CLOUDINARY_API_KEY,
+      api_secret: config.CLOUDINARY_API_SECRET,
+      type: 'authenticated', resource_type: 'image', secure: true, sign_url: true,
+      format: 'jpg',
+    });
+    const reference = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+    if (!reference.ok || !reference.headers.get('content-type')?.startsWith('image/')) throw unavailable();
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of reference.body) {
+      size += chunk.length;
+      if (size > 5 * 1024 * 1024) throw unavailable();
+      chunks.push(Buffer.from(chunk));
+    }
+    const form = new FormData();
+    form.append('reference', new Blob([Buffer.concat(chunks)], { type: 'image/jpeg' }), 'reference.jpg');
+    form.append('selfie', new Blob([selfie]), 'capture');
+    const response = await fetch(config.FACE_SERVICE_URL + '/verify', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + config.FACE_SERVICE_KEY },
+      body: form, signal: AbortSignal.timeout(60000), redirect: 'error',
+    });
+    if (!response.ok) throw unavailable();
+    const result = await response.json();
+    if (result.verified === false) throw new ApiError(401, 'FACE_VERIFICATION_FAILED', 'Face or liveness verification failed. Scan your card and try again.');
+    if (result.verified !== true || !/^[a-f0-9]{64}$/.test(result.capture_digest ?? '')) throw unavailable();
+    return result.capture_digest;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    console.warn(JSON.stringify({ event: 'face_service_failed', type: error.name }));
+    throw unavailable();
+  }
+}
+
+module.exports = { configured, verifyFace };
