@@ -8,7 +8,7 @@ import threading
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 from flask import Flask, jsonify, request
-from deepface import DeepFace
+DeepFace = None
 from waitress import serve
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -21,6 +21,24 @@ DETECTOR = "opencv"
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * MAX_IMAGE_BYTES + 65536
 inference_lock = threading.Lock()
+model_ready = threading.Event()
+model_failed = threading.Event()
+
+
+def load_models():
+    global DeepFace
+    print("Loading face verification models...", flush=True)
+    try:
+        from deepface import DeepFace as engine
+        engine.build_model(MODEL)
+        engine.build_model(DETECTOR, task="face_detector")
+        engine.build_model("Fasnet", task="spoofing")
+        DeepFace = engine
+        model_ready.set()
+        print("Face verification models ready", flush=True)
+    except Exception as error:
+        model_failed.set()
+        print("Face model startup failed: " + type(error).__name__, flush=True)
 logging.getLogger("waitress").setLevel(logging.WARNING)
 
 
@@ -47,6 +65,17 @@ def reject():
 
 @app.get("/health")
 def health():
+    if model_ready.is_set():
+        return jsonify(status="ok")
+    return jsonify(status="failed" if model_failed.is_set() else "starting")
+
+
+@app.get("/ready")
+def ready():
+    if not hmac.compare_digest(request.headers.get("Authorization", ""), "Bearer " + KEY):
+        return jsonify(code="UNAUTHORIZED"), 401
+    if not model_ready.is_set():
+        return jsonify(status="failed" if model_failed.is_set() else "starting"), 503
     return jsonify(status="ok")
 
 
@@ -55,6 +84,8 @@ def verify():
     supplied = request.headers.get("Authorization", "")
     if not hmac.compare_digest(supplied, "Bearer " + KEY):
         return jsonify(code="UNAUTHORIZED"), 401
+    if not model_ready.is_set():
+        return jsonify(code="VERIFICATION_UNAVAILABLE"), 503
     if not inference_lock.acquire(blocking=False):
         return jsonify(code="VERIFICATION_BUSY"), 503
     try:
@@ -97,8 +128,6 @@ def verify():
 
 
 if __name__ == "__main__":
-    # Load the actual models before accepting verification traffic.
-    DeepFace.build_model(MODEL)
-    DeepFace.build_model(DETECTOR, task="face_detector")
-    DeepFace.build_model("Fasnet", task="spoofing")
+    # Bind the HTTP port while weights initialize; readiness is checked separately.
+    threading.Thread(target=load_models, daemon=True).start()
     serve(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), threads=2)

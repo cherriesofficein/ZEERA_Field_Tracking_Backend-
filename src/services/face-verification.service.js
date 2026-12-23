@@ -13,6 +13,22 @@ function configured(config) {
     config.JWT_ACCESS_SECRET && config.JWT_REFRESH_SECRET);
 }
 
+async function readiness(config) {
+  if (!configured(config)) return 'not_configured';
+  try {
+    const response = await fetch(config.FACE_SERVICE_URL + '/ready', {
+      headers: { Authorization: 'Bearer ' + config.FACE_SERVICE_KEY },
+      signal: AbortSignal.timeout(10000), redirect: 'error',
+    });
+    if (response.status === 401) return 'credentials_rejected';
+    if (!response.ok) return 'not_ready';
+    const data = await response.json();
+    return data.status === 'ok' ? 'ready' : 'not_ready';
+  } catch {
+    return 'not_ready';
+  }
+}
+
 async function verifyFace(config, asset, selfie) {
   if (!configured(config)) throw unavailable();
   try {
@@ -51,4 +67,5 @@ async function verifyFace(config, asset, selfie) {
   }
 }
 
-module.exports = { configured, verifyFace };
+module.exports = { configured, readiness, verifyFace };
+

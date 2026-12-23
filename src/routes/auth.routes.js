@@ -44,6 +44,10 @@ router.get('/registration-status',async(req,res)=>{
 });
 const { verifyCard, completeLogin } = require('../services/card-login.service');
 const loginLimit = rateLimit({windowMs:15*60000,limit:20,legacyHeaders:false,standardHeaders:'draft-7'});
+router.get('/login/readiness',loginLimit,async(req,res)=>{
+  const status=await require('../services/face-verification.service').readiness(req.app.locals.auth);
+  res.json({success:true,data:{verification_status:status},requestId:res.locals.requestId});
+});
 router.post('/login/card',loginLimit,async(req,res)=>{
   const input=z.strictObject({card_reference:z.string().trim().regex(/^[a-f0-9]{64}$/i)}).safeParse(req.body);
   if (!input.success) throw new ApiError(400,'INVALID_INPUT','Scan a valid company card QR.');
@@ -78,6 +82,7 @@ router.post('/logout', authenticate, async(req,res)=>{
   res.json({success:true,data:{loggedOut:true},requestId:res.locals.requestId});
 });
 module.exports=router;
+
 
 
 

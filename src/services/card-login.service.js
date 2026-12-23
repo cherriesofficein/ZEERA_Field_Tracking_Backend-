@@ -26,6 +26,7 @@ async function verifyCard(cardReference, config) {
     throw new ApiError(401, 'INVALID_CARD', 'Card is invalid or unavailable.');
   }
 
+  const verificationStatus = await face.readiness(config);
   const challengeId = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 5 * 60_000);
   const fields = {
@@ -45,7 +46,8 @@ async function verifyCard(cardReference, config) {
   return {
     challenge_id: challengeId,
     expires_at: expiresAt,
-    liveness_session: face.configured(config) ? { method: 'selfie_upload', challenge_id: challengeId } : null,
+    verification_status: verificationStatus,
+    liveness_session: verificationStatus === 'ready' ? { method: 'selfie_upload', challenge_id: challengeId } : null,
   };
 }
 
@@ -102,5 +104,6 @@ async function completeLogin(config, challengeId, selfie) {
 }
 
 module.exports = { verifyCard, completeLogin };
+
 
 

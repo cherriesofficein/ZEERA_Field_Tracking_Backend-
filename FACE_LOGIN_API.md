@@ -3,7 +3,7 @@
 The Node.js backend calls a separate Python service to compare the approved Cloudinary selfie with a camera capture. DeepFace uses FaceNet512 facial embeddings and FasNet passive anti-spoofing. No selfie is stored by the Python service. The approved Cloudinary portrait is preserved.
 
 ## Deployment
-Deploy the repository's face-verification directory as a separate Python web service. Use Python 3.12, build command pip install -r requirements.txt, and start command python server.py. Allocate sufficient RAM and CPU for TensorFlow and PyTorch. The first startup downloads model weights and loads the models before binding PORT. Use a persistent model cache if the host supports it. Health check path /health.
+Deploy the repository's face-verification directory as a separate Python web service. Use Python 3.12, build command pip install -r requirements.txt, and start command python server.py. Allocate sufficient RAM and CPU for TensorFlow and PyTorch. The first startup downloads model weights and loads the models before binding PORT. Use a persistent model cache if the host supports it. Health check path /health. HTTP 200 reports starting, ok or failed. The authenticated /ready endpoint returns 200 only after models have loaded. Node checks readiness and matching credentials before issuing a selfie upload session.
 
 Configure FACE_SERVICE_KEY in the Python service using the same private key generated in the Node project's .env. Configure Node Render variables FACE_SERVICE_URL as the HTTPS Python service origin (without /verify), FACE_SERVICE_KEY as the same key, and strong, independent JWT_ACCESS_SECRET and JWT_REFRESH_SECRET. No key belongs in the frontend. Keep Python service traffic restricted to the backend where possible.
 
@@ -13,7 +13,7 @@ Models and their training data have separate license requirements. Review them b
 POST /api/v1/auth/login/card (JSON)
 {"card_reference":"<opaque QR value>"}
 
-200 data: challenge_id, expires_at, liveness_session (null until service configured, otherwise {method:"selfie_upload",challenge_id:"<value>"}). No dashboard token at card scan step.
+200 data: challenge_id, expires_at, verification_status (not_configured, credentials_rejected, not_ready or ready), liveness_session (null unless ready, otherwise {method:"selfie_upload",challenge_id:"<value>"}). No dashboard token at card scan step.
 
 POST /api/v1/auth/login (multipart/form-data)
 - challenge_id (Text): challenge_id from card response
@@ -26,3 +26,4 @@ Capture from camera, never gallery. The backend checks the card and approved emp
 Errors: 400 INVALID_INPUT or INVALID_UPLOAD; 401 INVALID_CARD, INVALID_CHALLENGE or FACE_VERIFICATION_FAILED; 415 INVALID_CONTENT_TYPE; 429 rate limit; 503 VERIFICATION_UNAVAILABLE. JSON responses use success, data or error, and requestId.
 
 Test with real authorized employees: valid capture, wrong face, multi-face, blurred/low-quality capture, printed portrait, phone-screen replay, modified/re-encoded replay, expired challenge, reused challenge, revoked card and logout. Do not enable production access until accuracy and spoof resistance are accepted.
+
