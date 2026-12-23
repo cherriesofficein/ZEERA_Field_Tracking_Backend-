@@ -9,7 +9,7 @@ import threading
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 from flask import Flask, jsonify, request
-DeepFace = None
+engine = None
 from waitress import serve
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
@@ -27,19 +27,17 @@ model_failed = threading.Event()
 
 
 def load_models():
-    global DeepFace
-    print("Loading face verification models...", flush=True)
+    global engine
+    print("Loading lightweight CPU face verification models...", flush=True)
     try:
-        from deepface import DeepFace as engine
-        engine.build_model(MODEL)
-        engine.build_model(DETECTOR, task="face_detector")
-        engine.build_model("Fasnet", task="spoofing")
-        DeepFace = engine
+        from engine import FaceEngine
+        engine = FaceEngine()
         model_ready.set()
-        print("Face verification models ready", flush=True)
+        print("Face verification models ready (OpenCV/ONNX CPU)", flush=True)
     except Exception as error:
         model_failed.set()
         print("Face model startup failed: " + type(error).__name__, flush=True)
+
 logging.getLogger("waitress").setLevel(logging.WARNING)
 
 
@@ -55,10 +53,11 @@ def decode_image(upload):
         image = ImageOps.exif_transpose(image).convert("RGB")
         if min(image.size) < 320:
             raise ValueError("Image resolution too small")
+        fingerprint = hashlib.sha256(image.tobytes()).hexdigest()
+        # Bound inference memory while retaining the original decoded capture digest.
+        image.thumbnail((960, 960), Image.Resampling.LANCZOS)
         pixels = np.array(image)
-    fingerprint = hashlib.sha256(pixels.tobytes()).hexdigest()
     return pixels[:, :, ::-1].copy(), fingerprint
-
 
 def reject():
     return jsonify(verified=False, code="FACE_VERIFICATION_FAILED"), 200
@@ -102,30 +101,16 @@ def verify():
             return reject()
         if reference_hash == capture_hash:
             return reject()
-        try:
-            print("Face verification detecting request_id=" + request_id, flush=True)
-            reference_faces = DeepFace.extract_faces(
-                reference, detector_backend=DETECTOR, enforce_detection=True
-            )
-            live_faces = DeepFace.extract_faces(
-                capture, detector_backend=DETECTOR, enforce_detection=True,
-                anti_spoofing=True
-            )
-        except ValueError:
+        print("Face verification detecting request_id=" + request_id, flush=True)
+        reference_face = engine.detect_one(reference)
+        selfie_face = engine.detect_one(capture)
+        if reference_face is None or selfie_face is None:
             return reject()
-        if len(reference_faces) != 1 or len(live_faces) != 1:
-            return reject()
-        face = live_faces[0]
-        area = face.get("facial_area", {})
-        if face.get("is_real") != True or min(area.get("w", 0), area.get("h", 0)) < 100:
+        print("Face verification anti-spoofing request_id=" + request_id, flush=True)
+        if not engine.is_live(capture, selfie_face):
             return reject()
         print("Face verification matching request_id=" + request_id, flush=True)
-        result = DeepFace.verify(
-            img1_path=reference, img2_path=capture, model_name=MODEL,
-            detector_backend=DETECTOR, distance_metric="cosine",
-            enforce_detection=True
-        )
-        if result.get("verified") != True:
+        if not engine.matches(reference, reference_face, capture, selfie_face):
             return reject()
         print("Face verification completed request_id=" + request_id, flush=True)
         return jsonify(verified=True, capture_digest=capture_hash)
@@ -140,5 +125,7 @@ if __name__ == "__main__":
     # Bind the HTTP port while weights initialize; readiness is checked separately.
     threading.Thread(target=load_models, daemon=True).start()
     serve(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), threads=2)
+
+
 
 
