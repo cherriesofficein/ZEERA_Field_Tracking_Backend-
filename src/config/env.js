@@ -34,7 +34,7 @@ const schema = z.object({
   TWOFACTOR_API_KEY: z.string().trim().max(256).default(''),
   TWOFACTOR_TEMPLATE: z.string().trim().default(''),
   REGISTRATION_SECRET: signingKey,
-  ADMIN_API_KEY: signingKey,
+  ADMIN_API_KEY: z.string().trim().default(''),
 }).superRefine((config, ctx) => {
   const keys = ['TWOFACTOR_API_KEY', 'REGISTRATION_SECRET', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
   for (const key of keys) {
@@ -60,10 +60,18 @@ function loadConfig() {
     const keys = result.error.issues.map(issue => issue.path[0]);
     throw new Error('Missing or invalid configuration for ' + [...new Set(keys)].join(', '));
   }
-  return { ...result.data, HOST: result.data.HOST ?? (process.env.RENDER === 'true' ? '0.0.0.0' : '127.0.0.1') };
+  const config = result.data;
+  // A malformed optional admin credential must never grant admin access or
+  // prevent the public registration service from starting.
+  if (!/^[0-9a-f]{64,128}$/.test(config.ADMIN_API_KEY)) {
+    console.warn(JSON.stringify({ event: 'admin_integration_disabled', reason: 'missing_or_invalid_admin_api_key' }));
+    config.ADMIN_API_KEY = '';
+  }
+  return { ...config, HOST: process.env.RENDER === 'true' ? '0.0.0.0' : config.HOST ?? '127.0.0.1' };
 }
 
 module.exports = { loadConfig };
+
 
 
 
