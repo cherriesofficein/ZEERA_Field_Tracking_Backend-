@@ -34,6 +34,7 @@ const schema = z.object({
   TWOFACTOR_API_KEY: z.string().trim().max(256).default(''),
   TWOFACTOR_TEMPLATE: z.string().trim().default(''),
   REGISTRATION_SECRET: signingKey,
+  ADMIN_API_KEY: signingKey,
 }).superRefine((config, ctx) => {
   const keys = ['TWOFACTOR_API_KEY', 'REGISTRATION_SECRET', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
   for (const key of keys) {
@@ -63,6 +64,7 @@ function loadConfig() {
 }
 
 module.exports = { loadConfig };
+
 
 
 

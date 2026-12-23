@@ -37,6 +37,7 @@ function createApp(config) {
     JWT_REFRESH_SECRET: config.JWT_REFRESH_SECRET,
     TWOFACTOR_API_KEY: config.TWOFACTOR_API_KEY,
     TWOFACTOR_TEMPLATE: config.TWOFACTOR_TEMPLATE,
+    ADMIN_API_KEY: config.ADMIN_API_KEY,
     REGISTRATION_SECRET: config.REGISTRATION_SECRET,
     CLOUDINARY_CLOUD_NAME: config.CLOUDINARY_CLOUD_NAME,
     CLOUDINARY_API_KEY: config.CLOUDINARY_API_KEY,
@@ -75,5 +76,6 @@ function createApp(config) {
 }
 
 module.exports = { createApp };
+
 
 

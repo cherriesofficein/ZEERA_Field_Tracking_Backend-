@@ -5,6 +5,7 @@ const Employee = require('../models/employee.model');
 const OtpChallenge = require('../models/otp-challenge.model');
 const Registration = require('../models/registration.model');
 const Session = require('../models/session.model');
+const Counter = require('../models/executive-counter.model');
 
 mongoose.connection.on('error', error => {
   console.error(JSON.stringify({ event: 'mongodb_error', type: error.name, code: error.code }));
@@ -19,6 +20,7 @@ async function connectDatabase(uri) {
     serverSelectionTimeoutMS: 30000,
     connectTimeoutMS: 15000,
   });
+  await Counter.createCollection();
   // Do not accept registrations until MongoDB enforces all uniqueness constraints.
   for (const model of [Employee, Registration, Session, OtpChallenge]) {
     try {
@@ -43,6 +45,7 @@ async function pingDatabase() {
 }
 
 module.exports = { connectDatabase, pingDatabase, disconnectDatabase: () => mongoose.disconnect() };
+
 
 
 

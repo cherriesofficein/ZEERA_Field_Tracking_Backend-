@@ -1,4 +1,4 @@
-﻿{
+{
   "info": {
     "name": "ZEERA Field Executive API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
@@ -39,6 +39,22 @@
     },
     {
       "key": "applicationCredential",
+      "value": ""
+    },
+    {
+      "key": "adminApiKey",
+      "value": ""
+    },
+    {
+      "key": "registrationId",
+      "value": ""
+    },
+    {
+      "key": "executiveId",
+      "value": ""
+    },
+    {
+      "key": "reviewReason",
       "value": ""
     }
   ],
@@ -214,6 +230,146 @@
         "url": "{{baseUrl}}/auth/login",
         "description": "Currently returns 503 LOGIN_UNAVAILABLE."
       }
+    },
+    {
+      "name": "Admin approval and cards",
+      "item": [
+        {
+          "name": "List pending registrations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/registrations?status=pending&page=1&limit=20"
+          }
+        },
+        {
+          "name": "Registration details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/registrations/{{registrationId}}"
+          }
+        },
+        {
+          "name": "Private selfie",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/registrations/{{registrationId}}/selfie"
+          }
+        },
+        {
+          "name": "Approve selected registration",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/registrations/{{registrationId}}/approve"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if(pm.response.code===200) pm.collectionVariables.set('executiveId',pm.response.json().data.executive_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject selected registration",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/registrations/{{registrationId}}/reject",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"{{reviewReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Request correction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/registrations/{{registrationId}}/correction",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"{{reviewReason}}\",\n  \"fields\": [\n    \"selfie\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Download QR ID card",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/executives/{{executiveId}}/card"
+          }
+        }
+      ]
     }
   ]
 }

@@ -10,7 +10,10 @@ const schema = new mongoose.Schema({
   selfie_asset: { type: String, required: true, select: false },
   status: { type: String, enum: ['pending','approved','correction_required','rejected'], default: 'pending' },
   correction_fields: { type: [String], default: [] },
+  executive_id: { type: String, unique: true, sparse: true },
+  approved_at: Date,
   correction_reason: String
 }, { timestamps: true });
 module.exports = mongoose.model('Registration', schema);
+
 
