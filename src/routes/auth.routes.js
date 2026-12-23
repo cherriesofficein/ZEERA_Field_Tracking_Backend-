@@ -42,7 +42,18 @@ router.get('/registration-status',async(req,res)=>{
   if (!credential) throw new ApiError(401,'UNAUTHORIZED','Invalid application credential.');
   res.json({success:true,data:await service.status(credential[1]),requestId:res.locals.requestId});
 });
-router.post(['/login','/login/card'],(req,res)=>{throw new ApiError(503,'LOGIN_UNAVAILABLE','Biometric login integration is pending.');});
+const { verifyCard } = require('../services/card-login.service');
+const loginLimit = rateLimit({windowMs:15*60000,limit:20,legacyHeaders:false,standardHeaders:'draft-7'});
+router.post('/login/card',loginLimit,async(req,res)=>{
+  const input=z.strictObject({card_reference:z.string().trim().regex(/^[a-f0-9]{64}$/i)}).safeParse(req.body);
+  if (!input.success) throw new ApiError(400,'INVALID_INPUT','Scan a valid company card QR.');
+  const data=await verifyCard(input.data.card_reference.toLowerCase());
+  res.json({success:true,data,requestId:res.locals.requestId});
+});
+router.post('/login',loginLimit,(req,res)=>{
+  throw new ApiError(503,'LOGIN_UNAVAILABLE','Biometric login integration is pending.');
+});
 module.exports=router;
+
 
 
