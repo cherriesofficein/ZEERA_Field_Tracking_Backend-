@@ -8,5 +8,7 @@ router.use(healthRoutes);
 router.use('/auth', authRoutes);
 router.use('/admin', require('./admin.routes'));
 
+router.use('/mobile', require('./territory.routes').mobile);
+
 module.exports = router;
 

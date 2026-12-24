@@ -32,6 +32,7 @@ function requestLogger(req, res, next) {
 function createApp(config) {
   const { TRUST_PROXY, CORS_ORIGINS = [] } = config;
   const app = express();
+  app.locals.allowSharedTerritories = config.ALLOW_SHARED_TERRITORIES === true;
   app.locals.auth = Object.freeze({
     JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET,
     JWT_REFRESH_SECRET: config.JWT_REFRESH_SECRET,
@@ -53,7 +54,7 @@ function createApp(config) {
   app.use(helmet());
   app.use(cors({
     origin: CORS_ORIGINS,
-    methods: ['GET', 'HEAD', 'POST'],
+    methods: ['GET', 'HEAD', 'POST', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
     exposedHeaders: ['X-Request-ID', 'Retry-After'],
     preflightContinue: true,

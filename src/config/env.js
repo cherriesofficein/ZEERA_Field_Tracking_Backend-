@@ -18,6 +18,7 @@ const schema = z.object({
     .pipe(z.int().max(65535))
     .default(3000),
   HOST: z.enum(['127.0.0.1', '0.0.0.0']).optional(),
+  ALLOW_SHARED_TERRITORIES: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   TRUST_PROXY: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   CORS_ORIGINS: z.string().trim().default('')
     .transform(value => value ? value.split(',') : [])
