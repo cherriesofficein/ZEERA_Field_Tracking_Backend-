@@ -32,6 +32,7 @@ function requestLogger(req, res, next) {
 function createApp(config) {
   const { TRUST_PROXY, CORS_ORIGINS = [] } = config;
   const app = express();
+  app.locals.geocoderKey = config.GOOGLE_GEOCODING_API_KEY;
   app.locals.allowSharedTerritories = config.ALLOW_SHARED_TERRITORIES === true;
   app.locals.auth = Object.freeze({
     JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET,

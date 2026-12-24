@@ -43,6 +43,7 @@ const schema = z.object({
   }).transform(value => value.replace(/\/$/, '')),
   FACE_SERVICE_KEY: signingKey,
   REGISTRATION_SECRET: signingKey,
+  GOOGLE_GEOCODING_API_KEY: z.string().trim().default(''),
   ADMIN_API_KEY: z.string().trim().default(''),
 }).superRefine((config, ctx) => {
   const keys = ['TWOFACTOR_API_KEY', 'REGISTRATION_SECRET', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];

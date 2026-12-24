@@ -89,10 +89,12 @@ async function currentAssignments(executiveId, now = new Date()) {
   }));
 }
 
-async function requireDutyAssignment(executiveId, territoryId, now) {
-  const assignments = await currentAssignments(executiveId, now);
-  const assignment = assignments.find(row => String(row.territory_id) === String(territoryId));
-  if (!assignment) throw new ApiError(403, 'TERRITORY_NOT_ASSIGNED', 'An active territory assignment is required for duty.');
+async function requireDutyAssignment(executiveId, territoryId, now = new Date(), session) {
+  const assignment = await Assignment.findOne({
+    executive_id: executiveId, territory_id: territoryId, ...currentWindow(now),
+  }).session(session ?? null).lean();
+  const territory = assignment && await Territory.exists({ _id: territoryId, active: true }).session(session ?? null);
+  if (!territory) throw new ApiError(403, 'TERRITORY_NOT_ASSIGNED', 'An active territory assignment is required for duty.');
   return assignment;
 }
 
