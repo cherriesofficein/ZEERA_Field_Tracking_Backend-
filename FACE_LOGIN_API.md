@@ -21,7 +21,7 @@ POST /api/v1/auth/login (multipart/form-data)
 
 Capture from camera, never gallery. The backend checks the card and approved employee, consumes the challenge once, requests server-side matching and passive anti-spoofing, checks card status again and commits the session in a replica-set transaction. Identical successfully used decoded pixel captures are rejected during the session retention window. Failed or expired challenges require a new scan.
 
-200 response data: tokenType (Bearer), accessToken (JWT), expiresIn (seconds, 900). Use Authorization: Bearer <accessToken> for GET /api/v1/auth/profile and POST /api/v1/auth/logout. Logout revokes the session. Login remains unavailable until the Python service is configured and functioning.
+200 response data: tokenType (Bearer), accessToken (JWT), expiresIn (seconds, 86400 for a new login). The app should use the returned expiresIn or the JWT exp claim to determine when the token expires. Use Authorization: Bearer <accessToken> for GET /api/v1/auth/profile and POST /api/v1/auth/logout. Logout revokes the session. Login remains unavailable until the Python service is configured and functioning.
 
 Errors: 400 INVALID_INPUT or INVALID_UPLOAD; 401 INVALID_CARD, INVALID_CHALLENGE or FACE_VERIFICATION_FAILED; 415 INVALID_CONTENT_TYPE; 429 rate limit; 503 VERIFICATION_UNAVAILABLE. JSON responses use success, data or error, and requestId.
 

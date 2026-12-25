@@ -127,5 +127,5 @@ async function consumeChallenge(config, challengeId, otp) {
 
 module.exports = { sendChallenge, resendChallenge, requestChallenge, consumeChallenge };
 
-
+ 
 

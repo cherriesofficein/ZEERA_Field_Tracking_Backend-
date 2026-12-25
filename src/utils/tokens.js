@@ -6,7 +6,7 @@ const { unauthorized } = require('./api-error');
 
 const issuer = 'zeera-field';
 const algorithm = 'HS256';
-const accessLifetime = 15 * 60;
+const accessLifetime = 24 * 60 * 60;
 const sessionLifetime = 30 * 24 * 60 * 60;
 
 function digest(token) {
