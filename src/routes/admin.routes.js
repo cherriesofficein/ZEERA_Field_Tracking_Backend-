@@ -21,6 +21,7 @@ function success(res, data) {
 router.use(requireAdmin);
 router.use(require('./tracking.routes').admin);
 router.use(require('./territory.routes').admin);
+router.use(require('./leads.routes').admin);
 router.get('/registrations', async (req,res) => {
   const query = parse(z.strictObject({status:status.optional(),page:z.coerce.number().int().min(1).max(100000).default(1),limit:z.coerce.number().int().min(1).max(100).default(20)}), req.query);
   return success(res, await admin.list(query));

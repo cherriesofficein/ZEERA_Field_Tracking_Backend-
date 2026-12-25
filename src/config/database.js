@@ -12,6 +12,10 @@ const LatestLocation = require('../models/latest-location.model');
 const Session = require('../models/session.model');
 const LoginChallenge = require('../models/login-challenge.model');
 const Counter = require('../models/executive-counter.model');
+const { Lead } = require('../models/lead.model');
+const Visit = require('../models/visit.model');
+const Followup = require('../models/followup.model');
+const LeadAudit = require('../models/lead-audit.model');
 
 mongoose.connection.on('error', error => {
   console.error(JSON.stringify({ event: 'mongodb_error', type: error.name, code: error.code }));
@@ -28,7 +32,10 @@ async function connectDatabase(uri) {
   });
   await Counter.createCollection();
   // Do not accept registrations until MongoDB enforces all uniqueness constraints.
-  for (const model of [Employee, Registration, Session, OtpChallenge, LoginChallenge, Territory, TerritoryAssignment, Duty, LocationPoint, LatestLocation]) {
+  for (const model of [
+    Employee, Registration, Session, OtpChallenge, LoginChallenge, Territory,
+    TerritoryAssignment, Duty, LocationPoint, LatestLocation, Lead, Visit, Followup, LeadAudit,
+  ]) {
     try {
       await model.createIndexes();
     } catch (error) {

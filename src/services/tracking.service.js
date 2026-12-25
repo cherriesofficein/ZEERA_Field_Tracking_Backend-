@@ -5,6 +5,7 @@ const Duty = require('../models/duty.model');
 const LocationPoint = require('../models/location-point.model');
 const LatestLocation = require('../models/latest-location.model');
 const Employee = require('../models/employee.model');
+const Visit = require('../models/visit.model');
 const { ApiError } = require('../utils/api-error');
 
 const missingDuty = () => new ApiError(404, 'DUTY_NOT_FOUND', 'Duty not found.');
@@ -78,6 +79,9 @@ async function stop(executiveId, dutyId, requestedEnd) {
     await Duty.updateOne(owner, {
       $set: { status: 'ended', ended_at: stopAt }, $inc: { tracking_revision: 1 },
     }, { session });
+    if (await Visit.exists({ duty_id: dutyId, checkin_at: { $gt: stopAt } }).session(session)) {
+      throw new ApiError(409, 'STOP_BEFORE_VISIT', 'Choose a stop time at or after the latest recorded visit.');
+    }
     await LocationPoint.deleteMany({ duty_id: dutyId, captured_at: { $gt: stopAt } }).session(session);
     await LatestLocation.deleteOne({ executive_id: executiveId, duty_id: dutyId }).session(session);
     return stopReceipt({ ...duty, ended_at: stopAt });
