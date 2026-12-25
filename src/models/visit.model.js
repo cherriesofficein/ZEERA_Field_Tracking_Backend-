@@ -10,6 +10,7 @@ const schema = new Schema({
   checkin_at: { type: Date, required: true, immutable: true },
   remarks: { type: String, required: true, immutable: true },
   outcome: { type: String, required: true, immutable: true },
+  visit_status: { type: String, immutable: true },
   event_id: { type: String, required: true, immutable: true, unique: true },
 }, { timestamps: true, versionKey: false });
 

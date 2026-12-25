@@ -9,6 +9,7 @@ const Duty = require('../models/duty.model');
 const Assignment = require('../models/territory-assignment.model');
 const Employee = require('../models/employee.model');
 const { ApiError } = require('../utils/api-error');
+const { visitStatus } = require('../validators/leads.validator');
 
 const adminActor = 'admin-portal';
 const key = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -29,9 +30,9 @@ function normalized(fields) {
 
 function duplicateFilter(lead) {
   return { $or: [
-    { normalized_phone: lead.normalized_phone },
+    ...(lead.normalized_phone ? [{ normalized_phone: lead.normalized_phone }] : []),
     { name_key: lead.name_key },
-    { address_key: lead.address_key },
+    ...(lead.address_key ? [{ address_key: lead.address_key }] : []),
   ] };
 }
 
@@ -81,7 +82,9 @@ async function edit(id, { reason, ...fields }) {
   return mongoose.connection.transaction(async session => {
     const original = await getLead(id, null, session);
     if (fields.assigned_executive_id) await approvedExecutive(fields.assigned_executive_id, session);
-    const lead = await Lead.findByIdAndUpdate(id, { $set: normalized(fields) },
+    const changes = normalized(fields);
+    if (fields.stage) changes.stage_at = new Date();
+    const lead = await Lead.findByIdAndUpdate(id, { $set: changes },
       { session, new: true, runValidators: true }).lean();
     await Audit.create([{ lead_id: id, actor: adminActor, action: 'EDIT', details: {
       reason, before: Object.fromEntries(Object.keys(fields).map(field => [field, original[field] ?? null])),
@@ -95,15 +98,20 @@ async function edit(id, { reason, ...fields }) {
   });
 }
 
+function presentVisit(row) {
+  const status = row.visit_status ?? visitStatus(row.outcome);
+  return status ? { ...row, visit_status: status } : row;
+}
+
 function visitReceipt(existing, owner, input) {
   const idFields = ['lead_id', 'duty_id'];
   if (!same(existing.executive_id, owner) ||
       idFields.some(field => !same(existing[field], input[field])) ||
       existing.checkin_at.getTime() !== input.checkin_at.getTime() ||
-      existing.remarks !== input.remarks || existing.outcome !== input.outcome) {
+      existing.remarks !== input.remarks || (visitStatus(existing.outcome) ?? existing.outcome) !== input.outcome) {
     throw new ApiError(409, 'VISIT_EVENT_CONFLICT', 'This visit event ID is already in use.');
   }
-  return { visit: existing, replayed: true };
+  return { visit: presentVisit(existing), replayed: true };
 }
 
 async function visit(owner, input) {
@@ -126,12 +134,15 @@ async function visit(owner, input) {
       }).session(session);
       if (!assignment) throw new ApiError(409, 'ASSIGNMENT_UNAVAILABLE', 'No valid assignment for this check-in.');
       const lead = await Lead.findOneAndUpdate({ _id: input.lead_id, assigned_executive_id: owner },
-        { $inc: { revision: 1 } }, { session, timestamps: false }).lean();
+        { $inc: { revision: 1 } }, { session, timestamps: false }).select('+stage_at').lean();
       if (!lead) throw missing();
       if (lead.pin !== duty.pin) {
         throw new ApiError(422, 'VISIT_PIN_MISMATCH', 'The lead PIN must match the duty PIN.');
       }
       const [row] = await Visit.create([{ ...input, executive_id: owner, assignment_id: duty.assignment_id }], { session });
+      if (input.visit_status && (!lead.stage_at || at > lead.stage_at)) {
+        await Lead.updateOne({ _id: lead._id }, { $set: { stage: input.visit_status, stage_at: at } }, { session });
+      }
       return { visit: row.toObject(), replayed: false };
     });
   } catch (error) {
@@ -152,7 +163,7 @@ async function visits(id, query, owner) {
   const corrections = await Audit.find({ visit_id: { $in: result.items.map(row => row._id) } })
     .sort({ _id: 1 }).lean();
   const byVisit = Map.groupBy(corrections, row => idOf(row.visit_id));
-  return { ...result, items: result.items.map(row => ({ ...row, corrections: byVisit.get(idOf(row._id)) ?? [] })) };
+  return { ...result, items: result.items.map(row => ({ ...presentVisit(row), corrections: byVisit.get(idOf(row._id)) ?? [] })) };
 }
 
 async function correctVisit(id, visitId, details) {
