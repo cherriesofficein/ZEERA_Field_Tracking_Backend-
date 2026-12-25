@@ -7,6 +7,8 @@ const Registration = require('../models/registration.model');
 const Territory = require('../models/territory.model');
 const TerritoryAssignment = require('../models/territory-assignment.model');
 const Duty = require('../models/duty.model');
+const LocationPoint = require('../models/location-point.model');
+const LatestLocation = require('../models/latest-location.model');
 const Session = require('../models/session.model');
 const LoginChallenge = require('../models/login-challenge.model');
 const Counter = require('../models/executive-counter.model');
@@ -26,7 +28,7 @@ async function connectDatabase(uri) {
   });
   await Counter.createCollection();
   // Do not accept registrations until MongoDB enforces all uniqueness constraints.
-  for (const model of [Employee, Registration, Session, OtpChallenge, LoginChallenge, Territory, TerritoryAssignment, Duty]) {
+  for (const model of [Employee, Registration, Session, OtpChallenge, LoginChallenge, Territory, TerritoryAssignment, Duty, LocationPoint, LatestLocation]) {
     try {
       await model.createIndexes();
     } catch (error) {

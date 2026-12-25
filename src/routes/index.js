@@ -12,5 +12,7 @@ router.use('/mobile', require('./territory.routes').mobile);
 
 router.use('/mobile/duty', require('./duty.routes'));
 
+router.use('/mobile/locations', require('./tracking.routes').mobile);
+
 module.exports = router;
 

@@ -52,7 +52,7 @@ function reject(reason) {
 function receipt(duty) {
   return {
     _id: duty._id, executive_id: duty.executive_id, assignment_id: duty.assignment_id,
-    territory_id: duty.territory_id, pin: duty.pin, started_at: duty.started_at, status: 'active',
+    territory_id: duty.territory_id, pin: duty.pin, started_at: duty.started_at, status: duty.status, ...(duty.ended_at ? { ended_at: duty.ended_at } : {}),
   };
 }
 

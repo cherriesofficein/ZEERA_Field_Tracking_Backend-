@@ -39,4 +39,6 @@ router.post('/start', async (req, res) => {
   res.status(201).json({ success: true, data, requestId: res.locals.requestId });
 });
 
+router.post('/:id/stop', require('./tracking.routes').stopDuty);
+
 module.exports = router;
