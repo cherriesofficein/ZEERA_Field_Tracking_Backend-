@@ -46,7 +46,14 @@ async function getIssuedCard(executiveId) {
 }
 
 function renderQr(employee) {
-  return QRCode.toBuffer(employee.card_reference, { errorCorrectionLevel: 'M', width: 300, margin: 4 });
+  const payload = JSON.stringify({
+    full_name: employee.fullName,
+    executive_id: employee.employeeId,
+    phone_number: employee.mobile,
+    designation: 'Field Executive',
+    card_reference: employee.card_reference,
+  });
+  return QRCode.toBuffer(payload, { errorCorrectionLevel: 'M', width: 600, margin: 4 });
 }
 
 async function createCardQr(executiveId) {
@@ -75,7 +82,7 @@ async function createCard(config, executiveId) {
   doc.font('Helvetica').fontSize(9).text('Executive ID', 75, 73);
   doc.font('Helvetica-Bold').fontSize(11).text(employee.employeeId, 75, 84, { width: 94 });
   doc.font('Helvetica').fontSize(8).text(employee.mobile, 75, 108, { width: 94 });
-  doc.image(qr, 171, 72, { width: 63 });
+  doc.image(qr, 163, 69, { width: 72 });
   doc.fillColor('#123C35').font('Helvetica').fontSize(6.5).text('Cherries Technology Private Limited', 10, 142, { width: 223, align: 'center' });
   doc.end();
   return result;
