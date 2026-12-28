@@ -59,9 +59,9 @@ const { parseCardReference } = require('../utils/card-reference');
 const cardScan = z.strictObject({ card_reference: z.string().trim().min(1).max(2048) });
 router.post('/login/card',loginLimit,async(req,res)=>{
   const input = cardScan.safeParse(req.body);
-  const reference = input.success ? parseCardReference(input.data.card_reference) : null;
-  if (!reference) throw new ApiError(400,'INVALID_INPUT','Scan the QR printed on a backend-issued Zeera company card.');
-  const data=await verifyCard(reference, req.app.locals.auth);
+  const scan = input.success ? parseCardReference(input.data.card_reference) : null;
+  if (!scan) throw new ApiError(400,'INVALID_INPUT','Scan the QR printed on a backend-issued Zeera company card.');
+  const data=await verifyCard(scan, req.app.locals.auth);
   res.json({success:true,data,requestId:res.locals.requestId});
 });
 const loginUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:1,parts:2,fieldSize:128}}).single('selfie');

@@ -9,8 +9,9 @@ const Registration = require('../models/registration.model');
 const LoginChallenge = require('../models/login-challenge.model');
 const { digest, issueTokens, sessionLifetime } = require('../utils/tokens');
 const { ApiError } = require('../utils/api-error');
+const { matchesCardDetails } = require('../utils/card-reference');
 
-async function verifyCard(cardReference, config) {
+async function verifyCard({ reference: cardReference, details }, config) {
   const employee = await Employee.findOne({
     card_reference: cardReference,
     status: 'ACTIVE',
@@ -20,6 +21,7 @@ async function verifyCard(cardReference, config) {
     mobileVerifiedAt: { $type: 'date' },
   }).select('+selfie_asset').lean();
   if (!employee?.selfie_asset || !employee.registration ||
+      (details && !matchesCardDetails(employee, details)) ||
       !await Registration.exists({
         _id: employee.registration, status: 'approved', executive_id: employee.employeeId,
       })) {

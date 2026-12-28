@@ -5,6 +5,7 @@ const QRCode = require('qrcode');
 const Employee = require('../models/employee.model');
 const Registration = require('../models/registration.model');
 const { ApiError } = require('../utils/api-error');
+const { cardDetails } = require('../utils/card-reference');
 async function fetchSelfie(config, asset) {
   if (!config.CLOUDINARY_CLOUD_NAME || !config.CLOUDINARY_API_KEY || !config.CLOUDINARY_API_SECRET) {
     throw new ApiError(503, 'SELFIE_STORAGE_UNCONFIGURED', 'Private selfie storage is unavailable.');
@@ -47,10 +48,7 @@ async function getIssuedCard(executiveId) {
 
 function renderQr(employee) {
   const payload = JSON.stringify({
-    full_name: employee.fullName,
-    executive_id: employee.employeeId,
-    phone_number: employee.mobile,
-    designation: 'Field Executive',
+    ...cardDetails(employee),
     card_reference: employee.card_reference,
   });
   return QRCode.toBuffer(payload, { errorCorrectionLevel: 'M', width: 600, margin: 4 });
