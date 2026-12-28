@@ -36,3 +36,5 @@ After approval, request GET /api/v1/admin/executives/:id/card/qr through the aut
 Unapproved, revoked, or unavailable cards return HTTP 404. Cards previously generated from employee details alone need a replacement QR from this endpoint. An already approved executive can download a corrected card without registering again.
 
 Pass the raw decoded QR string in the JSON body of POST /api/v1/auth/login/card as {"card_reference":"<decoded QR string>"}. Complete live selfie verification after receiving the login challenge.
+
+If a scanner reads a QR containing a JSON object, send the entire decoded string in the same request field. The decoded object must contain a top-level `card_reference` with the exact 64-character reference issued by Zeera. Display fields in the decoded object do not participate in login. A card with only display fields must be regenerated using the admin QR endpoint above.
