@@ -47,7 +47,13 @@ router.post('/registrations/:id/correction', async (req,res) => {
 router.get('/executives/:id/card', async (req,res) => {
   const executiveId = parse(z.string().regex(/^ZFE\d{6,}$/),req.params.id);
   const pdf = await cards.createCard(req.app.locals.auth,executiveId);
-  res.type('pdf').attachment(executiveId+'.pdf').send(pdf);
+  res.set('Cache-Control', 'private, no-store').type('pdf').attachment(executiveId+'.pdf').send(pdf);
+});
+
+router.get('/executives/:id/card/qr', async (req,res) => {
+  const executiveId = parse(z.string().regex(/^ZFE\d{6,}$/),req.params.id);
+  const png = await cards.createCardQr(executiveId);
+  res.set('Cache-Control', 'private, no-store').type('png').send(png);
 });
 
 module.exports = router;

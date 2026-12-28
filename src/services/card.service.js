@@ -30,13 +30,34 @@ async function registrationSelfie(config, id) {
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'Registration not found.');
   return fetchSelfie(config, row.selfie_asset);
 }
-async function createCard(config, executiveId) {
-  const employee = await Employee.findOne({ employeeId: executiveId, status: 'ACTIVE', card_revoked_at: null })
+async function getIssuedCard(executiveId) {
+  const employee = await Employee.findOne({
+    employeeId: executiveId, role: 'EXECUTIVE', status: 'ACTIVE',
+    card_revoked_at: null, card_version: { $gte: 1 }, mobileVerifiedAt: { $type: 'date' },
+  })
     .select('+selfie_asset +card_reference').lean();
-  if (!employee?.selfie_asset || !employee.card_reference) throw new ApiError(404, 'CARD_NOT_FOUND', 'Active card not found.');
+  if (!employee?.selfie_asset || !/^[a-f0-9]{64}$/.test(employee.card_reference ?? '') ||
+      !employee.registration || !await Registration.exists({
+        _id: employee.registration, status: 'approved', executive_id: employee.employeeId,
+      })) {
+    throw new ApiError(404, 'CARD_NOT_FOUND', 'Active card not found.');
+  }
+  return employee;
+}
+
+function renderQr(employee) {
+  return QRCode.toBuffer(employee.card_reference, { errorCorrectionLevel: 'M', width: 300, margin: 4 });
+}
+
+async function createCardQr(executiveId) {
+  return renderQr(await getIssuedCard(executiveId));
+}
+
+async function createCard(config, executiveId) {
+  const employee = await getIssuedCard(executiveId);
   const [photo, qr] = await Promise.all([
     fetchSelfie(config, employee.selfie_asset),
-    QRCode.toBuffer(employee.card_reference, { errorCorrectionLevel: 'M', width: 300, margin: 4 }),
+    renderQr(employee),
   ]);
   const doc = new PDFDocument({ size: [242.65, 153.07], margin: 0, info: { Title: 'Zeera company ID card' } });
   const chunks = [];
@@ -52,10 +73,11 @@ async function createCard(config, executiveId) {
   doc.image(photo, 10, 38, { fit: [58, 65], align: 'center', valign: 'center' });
   doc.fillColor('#123C35').font('Helvetica-Bold').fontSize(11).text(employee.fullName, 75, 40, { width: 158, height: 29, ellipsis: true });
   doc.font('Helvetica').fontSize(9).text('Executive ID', 75, 73);
-  doc.font('Helvetica-Bold').fontSize(12).text(employee.employeeId, 75, 84);
+  doc.font('Helvetica-Bold').fontSize(11).text(employee.employeeId, 75, 84, { width: 94 });
+  doc.font('Helvetica').fontSize(8).text(employee.mobile, 75, 108, { width: 94 });
   doc.image(qr, 171, 72, { width: 63 });
   doc.fillColor('#123C35').font('Helvetica').fontSize(6.5).text('Cherries Technology Private Limited', 10, 142, { width: 223, align: 'center' });
   doc.end();
   return result;
 }
-module.exports = { registrationSelfie, createCard };
+module.exports = { registrationSelfie, createCard, createCardQr };

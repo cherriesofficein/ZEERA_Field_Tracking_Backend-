@@ -28,3 +28,11 @@ Errors: 400 INVALID_INPUT or INVALID_UPLOAD; 401 INVALID_CARD, INVALID_CHALLENGE
 Test with real authorized employees: valid capture, wrong face, multi-face, blurred/low-quality capture, printed portrait, phone-screen replay, modified/re-encoded replay, expired challenge, reused challenge, revoked card and logout. Do not enable production access until accuracy and spoof resistance are accepted.
 
 
+
+## Company card QR for the admin portal
+
+After approval, request GET /api/v1/admin/executives/:id/card/qr through the authenticated admin portal server. Replace :id with the issued executive ID. The response contains PNG bytes. Embed the PNG unchanged in the custom card layout. Print the name, ID, phone number, and designation as separate text on the card. For a full PDF use GET /api/v1/admin/executives/:id/card.
+
+Unapproved, revoked, or unavailable cards return HTTP 404. Cards previously generated from employee details alone need a replacement QR from this endpoint. An already approved executive can download a corrected card without registering again.
+
+Pass the raw decoded QR string in the JSON body of POST /api/v1/auth/login/card as {"card_reference":"<decoded QR string>"}. Complete live selfie verification after receiving the login challenge.

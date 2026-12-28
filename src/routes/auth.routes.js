@@ -57,7 +57,7 @@ router.get('/login/readiness',readinessLimit,async(req,res)=>{
 });
 router.post('/login/card',loginLimit,async(req,res)=>{
   const input=z.strictObject({card_reference:z.string().trim().regex(/^[a-f0-9]{64}$/i)}).safeParse(req.body);
-  if (!input.success) throw new ApiError(400,'INVALID_INPUT','Scan a valid company card QR.');
+  if (!input.success) throw new ApiError(400,'INVALID_INPUT','Scan the QR printed on a backend-issued Zeera company card.');
   const data=await verifyCard(input.data.card_reference.toLowerCase(), req.app.locals.auth);
   res.json({success:true,data,requestId:res.locals.requestId});
 });
