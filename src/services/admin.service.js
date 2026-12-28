@@ -1,9 +1,8 @@
 ﻿'use strict';
 const mongoose = require('mongoose');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomInt } = require('node:crypto');
 const Registration = require('../models/registration.model');
 const Employee = require('../models/employee.model');
-const Counter = require('../models/executive-counter.model');
 const { ApiError } = require('../utils/api-error');
 const notFound = () => new ApiError(404, 'NOT_FOUND', 'Record not found.');
 const conflict = () => new ApiError(409, 'APPROVAL_CONFLICT', 'Application cannot be changed in its current state.');
@@ -28,6 +27,14 @@ async function detail(id) {
   if (!row) throw notFound();
   return view(row);
 }
+async function availableExecutiveId(session) {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const executiveId = 'ZFE' + randomInt(100_000, 1_000_000);
+    if (!await Employee.exists({ employeeId: executiveId }).session(session)) return executiveId;
+  }
+  throw new ApiError(503, 'EXECUTIVE_ID_UNAVAILABLE', 'Could not allocate an executive ID. Please try again.');
+}
+
 async function approve(id) {
   for (let retry = 0; retry < 3; retry++) {
     try {
@@ -38,14 +45,7 @@ async function approve(id) {
         if (row.status !== 'pending') throw conflict();
         const existing = await Employee.findOne({ $or: [{ mobile: row.mobile_number }, { email: row.email }] }).session(session);
         if (existing) throw new ApiError(409, 'EMPLOYEE_CONFLICT', 'An employee already uses these contact details.');
-        let executiveId;
-        do {
-          const counter = await Counter.findOneAndUpdate(
-            { _id: 'executive' }, { $inc: { sequence: 1 } },
-            { upsert: true, returnDocument: 'after', session },
-          );
-          executiveId = 'ZFE' + String(counter.sequence).padStart(6, '0');
-        } while (await Employee.exists({ employeeId: executiveId }).session(session));
+        const executiveId = await availableExecutiveId(session);
         const approvedAt = new Date();
         await Employee.create([{
           employeeId: executiveId, fullName: row.full_name, mobile: row.mobile_number,

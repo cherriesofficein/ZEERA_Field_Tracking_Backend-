@@ -11,7 +11,6 @@ const LocationPoint = require('../models/location-point.model');
 const LatestLocation = require('../models/latest-location.model');
 const Session = require('../models/session.model');
 const LoginChallenge = require('../models/login-challenge.model');
-const Counter = require('../models/executive-counter.model');
 const { Lead } = require('../models/lead.model');
 const Visit = require('../models/visit.model');
 const Followup = require('../models/followup.model');
@@ -30,7 +29,6 @@ async function connectDatabase(uri) {
     serverSelectionTimeoutMS: 30000,
     connectTimeoutMS: 15000,
   });
-  await Counter.createCollection();
   // Do not accept registrations until MongoDB enforces all uniqueness constraints.
   for (const model of [
     Employee, Registration, Session, OtpChallenge, LoginChallenge, Territory,
