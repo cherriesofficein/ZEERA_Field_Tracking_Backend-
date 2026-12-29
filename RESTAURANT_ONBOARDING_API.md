@@ -1,0 +1,85 @@
+# Restaurant onboarding API
+
+Base path is `/api/v1`. Mobile endpoints use the executive access token. Admin endpoints use the existing admin integration bearer key through the portal server. JSON requests use `Content-Type: application/json`. Responses contain `success`, `data` and `requestId`.
+
+## Executive app
+
+`POST /mobile/onboardings/link`
+
+```json
+{"lead_id":"{{lead_id}}","application_ref":"{{partner_application_ref}}"}
+```
+
+The lead must belong to the signed-in executive. The response includes the onboarding `id`, `claim_id`, `status`, `attribution_status` and `correction_reason`. Repeat the same link to get the existing claim. A competing claim sets attribution to `DISPUTED` before approval. `GET /mobile/onboardings?limit=25&after={{cursor}}` lists the signed-in executive's claims and application status.
+
+## Admin portal
+
+| Endpoint | Purpose |
+| --- | --- |
+| GET /admin/onboardings | Review queue. Optional filters are status, executive_id, after and limit. |
+| GET /admin/onboardings/:id/claims | List eligible claim records for the selected onboarding. Supports after and limit. |
+| GET /admin/onboardings/:id/history | Read review, link and partner-event records. Supports after and limit. |
+| POST /admin/onboardings/:id/review | Resolve attribution or request a correction. |
+
+```json
+{"decision":"CONFIRM_ATTRIBUTION","claim_id":"{{claim_id}}","reason":"Verified original executive attribution."}
+```
+
+The other review decisions are `MARK_DISPUTED` and `REQUEST_CORRECTION`. Send only `decision` and `reason` for either. Use `data.next_cursor` as `after` to fetch another page. Admin confirmation cannot change partner approval status. Once credited, review is final. Contact the operations team for any subsequent reversal.
+
+## Restaurant backend integration
+
+Configure these variables on the **field backend**.
+
+| Variable | Purpose |
+| --- | --- |
+| PARTNER_LOOKUP_URL | Complete HTTPS URL of the restaurant backend's application lookup endpoint. |
+| PARTNER_LOOKUP_TOKEN | Private bearer credential accepted by the lookup endpoint. |
+| PARTNER_WEBHOOK_SECRET | Shared hex-encoded signing secret, 64 to 128 hexadecimal characters. Use the same key on the restaurant server. |
+
+The field backend sends a bearer-authenticated GET to the lookup URL with `application_ref` as a query parameter. The restaurant backend should return HTTP 404 for unknown references and return this JSON shape for a verified application.
+
+```json
+{
+  "application_ref": "APP-1234",
+  "partner_id": "507f1f77bcf86cd799439011",
+  "restaurant_phone": "+919000000000"
+}
+```
+
+The restaurant backend must provide a canonical 24-character partner ID. The field backend checks an existing lead partner ID first. Without one, the restaurant phone must match the lead's normalized phone. The lookup API and webhook sender must be implemented or adapted in the separate restaurant backend. Missing credentials keep the corresponding operation unavailable.
+
+### Signed webhook
+
+`POST /integrations/partner/onboarding-events`
+
+```json
+{
+  "source_event_id": "partner-event-123",
+  "partner_id": "507f1f77bcf86cd799439011",
+  "application_ref": "APP-1234",
+  "status": "APPROVED",
+  "occurred_at": "{{iso_timestamp}}"
+}
+```
+
+Use `status: REJECTED` with a required `reason` for a rejection. Use a new event ID and later occurrence timestamp when the partner changes status. The restaurant server supplies `X-Partner-Timestamp` as Unix seconds and `X-Partner-Signature` as the hex HMAC-SHA256 of the timestamp, one dot, and the exact UTF-8 request bytes. Decode the hex secret into bytes before using it as the HMAC key.
+
+```javascript
+const raw = JSON.stringify(event);
+const timestamp = String(Math.floor(Date.now() / 1000));
+const signature = createHmac('sha256', Buffer.from(secret, 'hex'))
+  .update(timestamp + '.').update(raw).digest('hex');
+```
+
+Send `raw` as the body. Each retry must retain the exact body and source event ID and use a fresh timestamp and signature. The signing timestamp is accepted within five minutes. A retry with a previously accepted body returns HTTP 200 and `data.replayed: true`. Reusing its ID with different bytes returns HTTP 409. If the event arrives before the link exists, retry after receiving `APPLICATION_NOT_LINKED`. Subsequent applications with a different reference for an already linked partner require manual review outside this workflow.
+
+## Commission and verification
+
+The field backend records one commission event per canonical partner only after partner approval and confirmed attribution. A rejection or disputed attribution earns zero. The commission event is an internal record. No payment is initiated. MongoDB replica-set transactions and the startup-created unique indexes enforce atomic approval and replay handling.
+
+1. Link an approved executive's assigned lead to a verified application. Confirm the record is submitted and has no commission event.
+2. Create a competing claim before approval. Confirm attribution becomes disputed.
+3. Deliver a signed partner approval, then confirm the correct claim through the admin review endpoint. The status becomes approved and one commission event is created.
+4. Retry the same partner event. Confirm the response reports a replay and the commission count is still one.
+5. Test a separate rejected application. Confirm the executive sees the reason and no new commission event is created.

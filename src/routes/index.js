@@ -10,6 +10,7 @@ router.use('/admin', require('./admin.routes'));
 
 router.use('/mobile', require('./territory.routes').mobile);
 router.use('/mobile', require('./leads.routes').mobile);
+router.use('/mobile', require('./onboarding.routes').mobile);
 
 router.use('/mobile/duty', require('./duty.routes'));
 

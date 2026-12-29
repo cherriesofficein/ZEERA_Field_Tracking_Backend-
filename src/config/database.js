@@ -1,6 +1,7 @@
 ﻿'use strict';
 
 const mongoose = require('mongoose');
+const onboarding = require('../models/onboarding.model');
 const Employee = require('../models/employee.model');
 const OtpChallenge = require('../models/otp-challenge.model');
 const Registration = require('../models/registration.model');
@@ -33,6 +34,7 @@ async function connectDatabase(uri) {
   for (const model of [
     Employee, Registration, Session, OtpChallenge, LoginChallenge, Territory,
     TerritoryAssignment, Duty, LocationPoint, LatestLocation, Lead, Visit, Followup, LeadAudit,
+    ...Object.values(onboarding),
   ]) {
     try {
       await model.createIndexes();

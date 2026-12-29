@@ -1,0 +1,211 @@
+'use strict';
+
+const mongoose = require('mongoose');
+const { Lead } = require('../models/lead.model');
+const { Onboarding, Claim, Audit, Event, Credit } = require('../models/onboarding.model');
+const { ApiError } = require('../utils/api-error');
+const { lookup } = require('../validators/onboarding.validator');
+
+const invalidPartner = () => new ApiError(422, 'PARTNER_REFERENCE_INVALID', 'The application could not be verified for this restaurant.');
+const unavailable = () => new ApiError(503, 'PARTNER_UNAVAILABLE', 'Restaurant partner integration is temporarily unavailable.');
+const missing = () => new ApiError(404, 'ONBOARDING_NOT_FOUND', 'Onboarding not found.');
+
+async function verifyApplication(config, applicationRef) {
+  const url = URL.parse(config.PARTNER_LOOKUP_URL ?? '');
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.hash || !config.PARTNER_LOOKUP_TOKEN) {
+    throw unavailable();
+  }
+  url.searchParams.set('application_ref', applicationRef);
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + config.PARTNER_LOOKUP_TOKEN, Accept: 'application/json' },
+      redirect: 'error', signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    throw unavailable();
+  }
+  if (response.status === 404) throw invalidPartner();
+  if (!response.ok) throw unavailable();
+  const result = lookup.safeParse(await response.json().catch(() => null));
+  if (!result.success || result.data.application_ref !== applicationRef) throw unavailable();
+  return result.data;
+}
+
+// Retries collisions between concurrent first writes to unique indexes.
+async function transaction(work) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await mongoose.connection.transaction(work);
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      if (attempt === 2) throw new ApiError(409, 'ONBOARDING_CONFLICT', 'Onboarding was updated concurrently. Retry the request.');
+    }
+  }
+}
+
+function lock(filter, session) {
+  return Onboarding.findOneAndUpdate(filter, { $inc: { revision: 1 } },
+    { session, timestamps: false, returnDocument: 'after' });
+}
+
+function view(row) {
+  const data = row.toObject();
+  delete data.revision;
+  return data;
+}
+
+async function log(row, data, session) {
+  await Audit.create([{ onboarding_id: row._id, ...data }], { session });
+}
+
+async function finalize(row, session) {
+  if (row.partner_status !== 'APPROVED' || row.attribution_status !== 'CONFIRMED' ||
+      row.status !== 'SUBMITTED') return;
+  const approvedAt = new Date();
+  await Credit.create([{
+    partner_id: row.partner_id, onboarding_id: row._id, lead_id: row.lead_id,
+    executive_id: row.executive_id, source_event_id: row.source_event_id, credited_at: approvedAt,
+  }], { session });
+  row.approved_at = approvedAt;
+  row.status = 'APPROVED';
+}
+
+async function link(config, executive, input) {
+  if (!await Lead.exists({ _id: input.lead_id, assigned_executive_id: executive })) {
+    throw new ApiError(404, 'LEAD_NOT_FOUND', 'Lead not found.');
+  }
+  const partner = await verifyApplication(config, input.application_ref);
+  return transaction(async session => {
+    const lead = await Lead.findOneAndUpdate({ _id: input.lead_id, assigned_executive_id: executive },
+      { $inc: { revision: 1 } }, { session, timestamps: false }).lean();
+    if (!lead) throw new ApiError(404, 'LEAD_NOT_FOUND', 'Lead not found.');
+    if (lead.partner_id ? String(lead.partner_id) !== partner.partner_id :
+        !lead.normalized_phone || lead.normalized_phone !== partner.restaurant_phone) throw invalidPartner();
+
+    let onboarding = await lock({ partner_id: partner.partner_id }, session);
+    if (onboarding && onboarding.application_ref !== partner.application_ref ||
+        !onboarding && await Onboarding.exists({ application_ref: partner.application_ref }).session(session)) {
+      throw new ApiError(409, 'PARTNER_LINK_CONFLICT', 'The application or restaurant is already linked.');
+    }
+    if (!onboarding) {
+      [onboarding] = await Onboarding.create([{
+        partner_id: partner.partner_id, application_ref: partner.application_ref,
+        lead_id: lead._id, executive_id: executive,
+      }], { session });
+    }
+    const candidate = { onboarding_id: onboarding._id, lead_id: lead._id, executive_id: executive };
+    const existing = await Claim.exists(candidate).session(session);
+    if (existing) return { id: onboarding._id, claim_id: existing._id, status: onboarding.status,
+      attribution_status: onboarding.attribution_status, correction_reason: onboarding.correction_reason ?? null };
+    if (onboarding.status === 'APPROVED') {
+      throw new ApiError(409, 'PARTNER_ALREADY_CREDITED', 'Attribution has already been finalized for this restaurant.');
+    }
+    if (await Claim.exists({ onboarding_id: onboarding._id }).session(session)) {
+      onboarding.attribution_status = 'DISPUTED';
+      await onboarding.save({ session });
+    }
+    const [claim] = await Claim.create([candidate], { session });
+    await log(onboarding, { action: 'LINK', actor: String(executive), claim_id: claim._id }, session);
+    return { id: onboarding._id, claim_id: claim._id, status: onboarding.status,
+      attribution_status: onboarding.attribution_status, correction_reason: onboarding.correction_reason ?? null };
+  });
+}
+
+async function review(id, input) {
+  return transaction(async session => {
+    const row = await lock({ _id: id }, session);
+    if (!row) throw missing();
+    if (row.status === 'APPROVED') throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Approved onboarding is final.');
+    if (input.decision === 'CONFIRM_ATTRIBUTION') {
+      const claim = await Claim.findOne({ _id: input.claim_id, onboarding_id: id }).session(session).lean();
+      if (!claim) throw new ApiError(404, 'CLAIM_NOT_FOUND', 'Attribution claim not found.');
+      row.lead_id = claim.lead_id;
+      row.executive_id = claim.executive_id;
+      row.attribution_status = 'CONFIRMED';
+      if (row.status === 'CORRECTION_REQUIRED') {
+        row.status = 'SUBMITTED';
+        row.correction_reason = undefined;
+      }
+    } else {
+      row.attribution_status = 'DISPUTED';
+      if (input.decision === 'REQUEST_CORRECTION' && row.status !== 'REJECTED') {
+        row.status = 'CORRECTION_REQUIRED';
+        row.correction_reason = input.reason;
+      }
+    }
+    await finalize(row, session);
+    await row.save({ session });
+    await log(row, { action: input.decision, actor: 'admin-portal', reason: input.reason, claim_id: input.claim_id }, session);
+    return view(row);
+  });
+}
+
+async function receive(input, payloadHash) {
+  return transaction(async session => {
+    const duplicate = await Event.findOne({ source_event_id: input.source_event_id }).session(session).lean();
+    if (duplicate) {
+      if (duplicate.payload_hash !== payloadHash) {
+        throw new ApiError(409, 'EVENT_ID_CONFLICT', 'This source event ID already exists with a different payload.');
+      }
+      return { replayed: true };
+    }
+
+    const row = await lock({ partner_id: input.partner_id, application_ref: input.application_ref }, session);
+    if (!row) throw new ApiError(409, 'APPLICATION_NOT_LINKED', 'Link the verified application before delivering events.');
+    if (row.partner_updated_at?.getTime() === input.occurred_at.getTime() && row.partner_status !== input.status) {
+      throw new ApiError(409, 'EVENT_ORDER_CONFLICT', 'Conflicting partner events share a timestamp.');
+    }
+    if (row.status === 'APPROVED' && input.status === 'REJECTED' && input.occurred_at > row.partner_updated_at) {
+      throw new ApiError(409, 'ONBOARDING_FINALIZED', 'This onboarding already generated a commission event.');
+    }
+    const apply = row.status !== 'APPROVED' && (!row.partner_updated_at || input.occurred_at > row.partner_updated_at);
+    if (apply) {
+      row.partner_status = input.status;
+      row.partner_updated_at = input.occurred_at;
+      row.source_event_id = input.source_event_id;
+      if (input.status === 'REJECTED') {
+        row.status = 'REJECTED';
+        row.correction_reason = input.reason;
+        row.attribution_status = 'PENDING';
+      } else if (row.status === 'REJECTED') {
+        row.status = 'SUBMITTED';
+        row.correction_reason = undefined;
+      }
+      await finalize(row, session);
+      await row.save({ session });
+    }
+    await log(row, { action: apply ? 'PARTNER_' + input.status : 'PARTNER_EVENT_IGNORED', actor: 'restaurant-backend',
+      reason: input.reason, source_event_id: input.source_event_id }, session);
+    await Event.create([{ source_event_id: input.source_event_id, payload_hash: payloadHash, processed_at: new Date() }], { session });
+    return { replayed: false, status: row.status };
+  });
+}
+
+async function paginate(model, filter, query) {
+  if (query.after) filter._id = { $lt: query.after };
+  const rows = await model.find(filter).sort({ _id: -1 }).limit(query.limit + 1).lean();
+  const items = rows.slice(0, query.limit);
+  return { items, next_cursor: rows.length > query.limit ? items.at(-1)._id : null };
+}
+
+function list({ status, executive_id, ...page }) {
+  return paginate(Onboarding, { ...(status && { status }), ...(executive_id && { executive_id }) }, page);
+}
+
+async function history(id, query, model) {
+  if (!await Onboarding.exists({ _id: id })) throw missing();
+  return paginate(model, { onboarding_id: id }, query);
+}
+
+async function mobileList(executive, query) {
+  const claims = await paginate(Claim, { executive_id: executive }, query);
+  const records = await Onboarding.find({ _id: { $in: claims.items.map(row => row.onboarding_id) } })
+    .select('status attribution_status application_ref correction_reason').lean();
+  const byId = new Map(records.map(row => [String(row._id), row]));
+  return { ...claims, items: claims.items.map(row => ({ ...row, onboarding: byId.get(String(row.onboarding_id)) })) };
+}
+
+module.exports = { link, review, receive, list, mobileList,
+  claims: (id, query) => history(id, query, Claim),
+  history: (id, query) => history(id, query, Audit) };

@@ -46,6 +46,9 @@ const schema = z.object({
   GOOGLE_GEOCODING_API_KEY: z.string().trim().default(''),
   LOCATION_STALE_SECONDS: z.coerce.number().int().min(30).max(3600).default(120),
   ADMIN_API_KEY: z.string().trim().default(''),
+  PARTNER_LOOKUP_URL: z.string().trim().default(''),
+  PARTNER_LOOKUP_TOKEN: z.string().trim().default(''),
+  PARTNER_WEBHOOK_SECRET: signingKey,
 }).superRefine((config, ctx) => {
   const keys = ['TWOFACTOR_API_KEY', 'REGISTRATION_SECRET', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
   for (const key of keys) {

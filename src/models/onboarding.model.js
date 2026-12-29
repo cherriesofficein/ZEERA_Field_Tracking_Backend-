@@ -1,0 +1,61 @@
+'use strict';
+
+const { Schema, model } = require('mongoose');
+const id = (ref, required = true) => ({ type: Schema.Types.ObjectId, ref, required });
+const partnerId = { type: String, required: true, unique: true };
+const schema = new Schema({
+  partner_id: partnerId,
+  application_ref: { type: String, required: true, unique: true },
+  lead_id: id('RestaurantLead'),
+  executive_id: id('Employee'),
+  status: { type: String, enum: ['SUBMITTED', 'CORRECTION_REQUIRED', 'REJECTED', 'APPROVED'], default: 'SUBMITTED' },
+  partner_status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'PENDING' },
+  attribution_status: { type: String, enum: ['PENDING', 'DISPUTED', 'CONFIRMED'], default: 'PENDING' },
+  correction_reason: String,
+  approved_at: Date,
+  source_event_id: String,
+  partner_updated_at: Date,
+  revision: { type: Number, default: 0, select: false },
+}, { collection: 'onboarding_links', timestamps: true, versionKey: false });
+schema.index({ status: 1, _id: -1 });
+schema.index({ executive_id: 1, _id: -1 });
+
+const claim = new Schema({
+  onboarding_id: id('Onboarding'),
+  lead_id: id('RestaurantLead'),
+  executive_id: id('Employee'),
+}, { timestamps: true, versionKey: false });
+claim.index({ onboarding_id: 1, lead_id: 1, executive_id: 1 }, { unique: true });
+
+const audit = new Schema({
+  onboarding_id: id('Onboarding'),
+  action: { type: String, required: true },
+  actor: { type: String, required: true },
+  reason: String,
+  claim_id: id('OnboardingClaim', false),
+  source_event_id: String,
+}, { timestamps: true, versionKey: false });
+audit.index({ onboarding_id: 1, _id: -1 });
+
+const event = new Schema({
+  source_event_id: { type: String, required: true, unique: true },
+  payload_hash: { type: String, required: true },
+  processed_at: { type: Date, required: true },
+}, { collection: 'integration_events', versionKey: false });
+
+const credit = new Schema({
+  partner_id: { ...partnerId },
+  onboarding_id: id('Onboarding'),
+  lead_id: id('RestaurantLead'),
+  executive_id: id('Employee'),
+  source_event_id: { type: String, required: true },
+  credited_at: { type: Date, required: true },
+}, { collection: 'commission_events', versionKey: false });
+
+module.exports = {
+  Onboarding: model('Onboarding', schema),
+  Claim: model('OnboardingClaim', claim),
+  Audit: model('OnboardingAudit', audit),
+  Event: model('PartnerIntegrationEvent', event),
+  Credit: model('OnboardingCommissionEvent', credit),
+};

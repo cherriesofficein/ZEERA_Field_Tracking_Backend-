@@ -32,6 +32,11 @@ function requestLogger(req, res, next) {
 function createApp(config) {
   const { TRUST_PROXY, CORS_ORIGINS = [] } = config;
   const app = express();
+  app.locals.partner = Object.freeze({
+    PARTNER_LOOKUP_URL: config.PARTNER_LOOKUP_URL,
+    PARTNER_LOOKUP_TOKEN: config.PARTNER_LOOKUP_TOKEN,
+    PARTNER_WEBHOOK_SECRET: config.PARTNER_WEBHOOK_SECRET,
+  });
   app.locals.locationStaleSeconds = config.LOCATION_STALE_SECONDS ?? 120;
   app.locals.geocoderKey = config.GOOGLE_GEOCODING_API_KEY;
   app.locals.allowSharedTerritories = config.ALLOW_SHARED_TERRITORIES === true;
@@ -73,6 +78,7 @@ function createApp(config) {
     },
     handler: (req, res) => sendError(res, 429, 'RATE_LIMITED', 'Too many requests.'),
   }));
+  app.use('/api/v1/integrations/partner', require('./routes/onboarding.routes').integration);
   app.use(express.json({ limit: '64kb', strict: true, inflate: false }));
   app.use('/api/v1', routes);
   app.use(notFound);
