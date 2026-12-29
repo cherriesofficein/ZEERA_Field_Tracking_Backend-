@@ -76,10 +76,18 @@ Send `raw` as the body. Each retry must retain the exact body and source event I
 
 ## Commission and verification
 
-The field backend records one commission event per canonical partner only after partner approval and confirmed attribution. A rejection or disputed attribution earns zero. The commission event is an internal record. No payment is initiated. MongoDB replica-set transactions and the startup-created unique indexes enforce atomic approval and replay handling.
+The field backend records one commission event per canonical partner only when an admin explicitly approves a selected claim after partner approval. Partner webhooks and `CONFIRM_ATTRIBUTION` alone do not generate commission. MongoDB replica-set transactions and the startup-created unique indexes enforce atomic approval and replay handling.
+
+Send the following JSON to `POST /api/v1/admin/onboardings/:id/review` for **Approve & Save**:
+
+```json
+{"decision":"APPROVE","claim_id":"{{claim_id}}","commission_month":"2026-12","commission_amount_paise":50000,"remarks":"Documents verified."}
+```
+
+The month uses YYYY-MM and the amount is a positive integer in paise. Remarks are optional. HTTP 200 returns the approved record and `data.commission`. Repeat the same approval to get the saved result. Changing the approval after it is saved returns HTTP 409. Use `GET /api/v1/mobile/onboardings` to read `data.items[].commission` for the selected claim. It contains `commission_month` and `commission_amount_paise`, or is null for uncredited claims and older records without those values.
 
 1. Link an approved executive's assigned lead to a verified application. Confirm the record is submitted and has no commission event.
 2. Create a competing claim before approval. Confirm attribution becomes disputed.
-3. Deliver a signed partner approval, then confirm the correct claim through the admin review endpoint. The status becomes approved and one commission event is created.
+3. Deliver a signed partner approval, then submit the admin APPROVE payload with the correct claim, month and amount. Verify the approved status and one commission event.
 4. Retry the same partner event. Confirm the response reports a replay and the commission count is still one.
 5. Test a separate rejected application. Confirm the executive sees the reason and no new commission event is created.

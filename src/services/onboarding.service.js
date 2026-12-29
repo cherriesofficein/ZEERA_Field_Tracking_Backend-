@@ -59,16 +59,25 @@ async function log(row, data, session) {
   await Audit.create([{ onboarding_id: row._id, ...data }], { session });
 }
 
-async function finalize(row, session) {
-  if (row.partner_status !== 'APPROVED' || row.attribution_status !== 'CONFIRMED' ||
-      row.status !== 'SUBMITTED') return;
+function commissionView(credit) {
+  if (credit?.commission_month == null || credit.commission_amount_paise == null) return null;
+  return {
+    commission_month: credit.commission_month,
+    commission_amount_paise: credit.commission_amount_paise,
+  };
+}
+
+async function finalize(row, input, session) {
   const approvedAt = new Date();
-  await Credit.create([{
+  const [credit] = await Credit.create([{
     partner_id: row.partner_id, onboarding_id: row._id, lead_id: row.lead_id,
     executive_id: row.executive_id, source_event_id: row.source_event_id, credited_at: approvedAt,
+    claim_id: input.claim_id, commission_month: input.commission_month,
+    commission_amount_paise: input.commission_amount_paise, remarks: input.remarks || undefined,
   }], { session });
   row.approved_at = approvedAt;
   row.status = 'APPROVED';
+  return commissionView(credit);
 }
 
 async function link(config, executive, input) {
@@ -116,8 +125,21 @@ async function review(id, input) {
   return transaction(async session => {
     const row = await lock({ _id: id }, session);
     if (!row) throw missing();
-    if (row.status === 'APPROVED') throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Approved onboarding is final.');
-    if (input.decision === 'CONFIRM_ATTRIBUTION') {
+    const approving = input.decision === 'APPROVE';
+    if (row.status === 'APPROVED') {
+      if (approving) {
+        const existing = await Credit.findOne({ partner_id: row.partner_id, onboarding_id: row._id,
+          claim_id: input.claim_id, commission_month: input.commission_month,
+          commission_amount_paise: input.commission_amount_paise, remarks: input.remarks || null,
+        }).session(session).lean();
+        if (existing) return { ...view(row), commission: commissionView(existing) };
+      }
+      throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Approved onboarding is final.');
+    }
+    if (approving && (row.partner_status !== 'APPROVED' || !row.source_event_id)) {
+      throw new ApiError(409, 'PARTNER_APPROVAL_REQUIRED', 'Wait for the restaurant partner to confirm approval.');
+    }
+    if (approving || input.decision === 'CONFIRM_ATTRIBUTION') {
       const claim = await Claim.findOne({ _id: input.claim_id, onboarding_id: id }).session(session).lean();
       if (!claim) throw new ApiError(404, 'CLAIM_NOT_FOUND', 'Attribution claim not found.');
       row.lead_id = claim.lead_id;
@@ -134,10 +156,11 @@ async function review(id, input) {
         row.correction_reason = input.reason;
       }
     }
-    await finalize(row, session);
+    const commission = approving ? await finalize(row, input, session) : null;
     await row.save({ session });
-    await log(row, { action: input.decision, actor: 'admin-portal', reason: input.reason, claim_id: input.claim_id }, session);
-    return view(row);
+    await log(row, { action: input.decision, actor: 'admin-portal',
+      reason: approving ? input.remarks : input.reason, claim_id: input.claim_id }, session);
+    return approving ? { ...view(row), commission } : view(row);
   });
 }
 
@@ -172,7 +195,6 @@ async function receive(input, payloadHash) {
         row.status = 'SUBMITTED';
         row.correction_reason = undefined;
       }
-      await finalize(row, session);
       await row.save({ session });
     }
     await log(row, { action: apply ? 'PARTNER_' + input.status : 'PARTNER_EVENT_IGNORED', actor: 'restaurant-backend',
@@ -200,10 +222,19 @@ async function history(id, query, model) {
 
 async function mobileList(executive, query) {
   const claims = await paginate(Claim, { executive_id: executive }, query);
-  const records = await Onboarding.find({ _id: { $in: claims.items.map(row => row.onboarding_id) } })
-    .select('status attribution_status application_ref correction_reason').lean();
+  const ids = claims.items.map(row => row.onboarding_id);
+  const [records, credits] = await Promise.all([
+    Onboarding.find({ _id: { $in: ids } }).select('status attribution_status application_ref correction_reason').lean(),
+    Credit.find({ onboarding_id: { $in: ids }, executive_id: executive })
+      .select('claim_id commission_month commission_amount_paise').lean(),
+  ]);
   const byId = new Map(records.map(row => [String(row._id), row]));
-  return { ...claims, items: claims.items.map(row => ({ ...row, onboarding: byId.get(String(row.onboarding_id)) })) };
+  const byClaim = new Map(credits.map(credit => [String(credit.claim_id), credit]));
+  return { ...claims, items: claims.items.map(row => {
+    const onboarding = byId.get(String(row.onboarding_id));
+    return { ...row, onboarding, commission: onboarding?.status === 'APPROVED'
+      ? commissionView(byClaim.get(String(row._id))) : null };
+  }) };
 }
 
 module.exports = { link, review, receive, list, mobileList,

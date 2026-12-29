@@ -50,7 +50,12 @@ const credit = new Schema({
   executive_id: id('Employee'),
   source_event_id: { type: String, required: true },
   credited_at: { type: Date, required: true },
+  claim_id: id('OnboardingClaim', false),
+  commission_month: { type: String, match: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/ },
+  commission_amount_paise: { type: Number, min: 1, validate: Number.isSafeInteger },
+  remarks: String,
 }, { collection: 'commission_events', versionKey: false });
+credit.index({ executive_id: 1, onboarding_id: 1 });
 
 module.exports = {
   Onboarding: model('Onboarding', schema),

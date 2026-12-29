@@ -2,6 +2,7 @@
 
 const { Schema, model } = require('mongoose');
 const reference = ref => ({ type: Schema.Types.ObjectId, ref, required: true, immutable: true });
+
 const schema = new Schema({
   lead_id: reference('RestaurantLead'),
   executive_id: reference('Employee'),

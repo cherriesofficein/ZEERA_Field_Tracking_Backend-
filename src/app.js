@@ -79,8 +79,11 @@ function createApp(config) {
     handler: (req, res) => sendError(res, 429, 'RATE_LIMITED', 'Too many requests.'),
   }));
   app.use('/api/v1/integrations/partner', require('./routes/onboarding.routes').integration);
+
   app.use(express.json({ limit: '64kb', strict: true, inflate: false }));
+
   app.use('/api/v1', routes);
+  
   app.use(notFound);
   app.use(handleError);
   return app;

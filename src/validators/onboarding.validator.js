@@ -21,6 +21,13 @@ module.exports = {
   link: z.strictObject({ lead_id: id, application_ref: ref }),
   list: z.strictObject({ ...page, status: status.optional(), executive_id: id.optional() }),
   review: z.discriminatedUnion('decision', [
+    z.strictObject({
+      decision: z.literal('APPROVE'),
+      claim_id: id,
+      commission_month: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
+      commission_amount_paise: z.number().int().positive(),
+      remarks: z.string().trim().max(500).optional(),
+    }),
     z.strictObject({ decision: z.literal('CONFIRM_ATTRIBUTION'), claim_id: id, reason }),
     z.strictObject({ decision: z.literal('MARK_DISPUTED'), reason }),
     z.strictObject({ decision: z.literal('REQUEST_CORRECTION'), reason }),
