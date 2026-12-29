@@ -86,7 +86,7 @@ router.get('/profile', authenticate, (req,res)=>{
     mobile_number:employee.mobile,email:employee.email,
     account_status:employee.status,last_login_at:employee.last_login_at ?? req.auth.verifiedAt,
   },requestId:res.locals.requestId});
-});
+});  
 router.post('/logout', authenticate, async(req,res)=>{
   await revokeSession(req.auth.sessionId,req.auth.employee._id);
   res.json({success:true,data:{loggedOut:true},requestId:res.locals.requestId});
