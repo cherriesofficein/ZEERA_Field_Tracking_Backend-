@@ -1,7 +1,7 @@
 'use strict';
 
 const { Schema, model } = require('mongoose');
-const stages = ['NEW', 'CONTACTED', 'INTERESTED', 'FOLLOW_UP', 'DOCUMENTS_PENDING', 'NOT_INTERESTED'];
+const stages = [ 'INTERESTED', 'FOLLOW_UP', 'DOCUMENTS_PENDING', 'NOT_INTERESTED' , 'ONBORDING COMPLETE', 'ONBORDING INCOMPLETE', 'NEW' ];
 const schema = new Schema({
   name: { type: String, required: true },
   name_key: { type: String, required: true, select: false },
