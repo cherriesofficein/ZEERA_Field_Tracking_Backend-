@@ -8,8 +8,9 @@ const schema = new Schema({
   application_ref: { type: String, required: true, unique: true },
   lead_id: id('RestaurantLead'),
   executive_id: id('Employee'),
+  approval_source: { type: String, enum: ['ADMIN', 'PARTNER'], default: 'PARTNER' },
   status: { type: String, enum: ['SUBMITTED', 'CORRECTION_REQUIRED', 'REJECTED', 'APPROVED'], default: 'SUBMITTED' },
-  partner_status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'PENDING' },
+  partner_status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED', 'NOT_REQUIRED'], default: 'PENDING' },
   attribution_status: { type: String, enum: ['PENDING', 'DISPUTED', 'CONFIRMED'], default: 'PENDING' },
   correction_reason: String,
   approved_at: Date,
@@ -26,6 +27,7 @@ const claim = new Schema({
   executive_id: id('Employee'),
 }, { timestamps: true, versionKey: false });
 claim.index({ onboarding_id: 1, lead_id: 1, executive_id: 1 }, { unique: true });
+claim.index({ lead_id: 1, _id: 1 });
 
 const audit = new Schema({
   onboarding_id: id('Onboarding'),
@@ -48,7 +50,8 @@ const credit = new Schema({
   onboarding_id: id('Onboarding'),
   lead_id: id('RestaurantLead'),
   executive_id: id('Employee'),
-  source_event_id: { type: String, required: true },
+  source_event_id: { type: String, required() { return this.approval_source !== 'ADMIN'; } },
+  approval_source: { type: String, enum: ['ADMIN', 'PARTNER'], default: 'PARTNER' },
   credited_at: { type: Date, required: true },
   claim_id: id('OnboardingClaim', false),
   commission_month: { type: String, match: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/ },

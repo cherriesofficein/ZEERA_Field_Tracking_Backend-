@@ -31,6 +31,7 @@ module.exports = {
     z.strictObject({ decision: z.literal('CONFIRM_ATTRIBUTION'), claim_id: id, reason }),
     z.strictObject({ decision: z.literal('MARK_DISPUTED'), reason }),
     z.strictObject({ decision: z.literal('REQUEST_CORRECTION'), reason }),
+    z.strictObject({ decision: z.literal('REJECT'), reason }),
   ]),
   event: z.strictObject({
     source_event_id: ref, partner_id: id, application_ref: ref,

@@ -50,8 +50,12 @@ function lock(filter, session) {
 }
 
 function view(row) {
-  const data = row.toObject();
+  const data = typeof row.toObject === 'function' ? row.toObject() : { ...row };
   delete data.revision;
+  if (data.approval_source === 'ADMIN' && data.partner_status === 'NOT_REQUIRED') {
+    data.partner_id = null;
+    data.application_ref = null;
+  }
   return data;
 }
 
@@ -72,6 +76,7 @@ async function finalize(row, input, session) {
   const [credit] = await Credit.create([{
     partner_id: row.partner_id, onboarding_id: row._id, lead_id: row.lead_id,
     executive_id: row.executive_id, source_event_id: row.source_event_id, credited_at: approvedAt,
+    approval_source: row.approval_source,
     claim_id: input.claim_id, commission_month: input.commission_month,
     commission_amount_paise: input.commission_amount_paise, remarks: input.remarks || undefined,
   }], { session });
@@ -93,6 +98,8 @@ function linkReceipt(onboarding, claim, leadStage) {
     attribution_status: onboarding.attribution_status,
     correction_reason: onboarding.correction_reason ?? null,
     lead_stage: leadStage,
+    approval_source: onboarding.approval_source ?? 'PARTNER',
+    partner_status: onboarding.partner_status,
   };
 }
 
@@ -113,6 +120,15 @@ async function linkVerifiedApplication(lead, executive, partner, session, stageA
   if (lead.partner_id ? String(lead.partner_id) !== partner.partner_id :
       !lead.normalized_phone || lead.normalized_phone !== partner.restaurant_phone) throw invalidPartner();
 
+  const prior = await Claim.findOne({ lead_id: lead._id }).sort({ _id: -1 }).session(session).lean();
+  if (await Onboarding.exists({
+    approval_source: 'ADMIN',
+    $or: [{ partner_id: adminReviewKey(lead, partner.partner_id) },
+      { partner_id: adminReviewKey(lead) }, { _id: prior?.onboarding_id ?? null }],
+  }).session(session)) {
+    throw new ApiError(409, 'PARTNER_LINK_CONFLICT', 'This restaurant is already in the admin review workflow.');
+  }
+
   let onboarding = await lock({ partner_id: partner.partner_id }, session);
   if (onboarding && onboarding.application_ref !== partner.application_ref ||
       !onboarding && await Onboarding.exists({ application_ref: partner.application_ref }).session(session)) {
@@ -124,10 +140,35 @@ async function linkVerifiedApplication(lead, executive, partner, session, stageA
       lead_id: lead._id, executive_id: executive,
     }], { session });
   }
+  return addClaim(onboarding, lead, executive, session, stageAt, 'LINK');
+}
+
+function adminReviewKey(lead, partnerId = lead.partner_id) {
+  return partnerId ? '@visit/partner/' + partnerId : '@visit/lead/' + lead._id;
+}
+
+async function submitVisitForReview(lead, executive, session, stageAt) {
+  const prior = await Claim.findOne({ lead_id: lead._id }).sort({ _id: -1 }).session(session).lean();
+  const key = adminReviewKey(lead);
+  const choices = [{ partner_id: key }];
+  if (lead.partner_id) choices.push({ partner_id: String(lead.partner_id) });
+  if (prior) choices.push({ _id: prior.onboarding_id });
+  let row = await lock({ $or: choices }, session);
+  if (!row) {
+    // Reserve an internal key in the existing unique indexes without making up a partner reference.
+    [row] = await Onboarding.create([{
+      partner_id: key, application_ref: key, lead_id: lead._id, executive_id: executive,
+      approval_source: 'ADMIN', partner_status: 'NOT_REQUIRED',
+    }], { session });
+  }
+  return addClaim(row, lead, executive, session, stageAt, 'VISIT_SUBMITTED');
+}
+
+async function addClaim(onboarding, lead, executive, session, stageAt, action) {
   const candidate = { onboarding_id: onboarding._id, lead_id: lead._id, executive_id: executive };
   const existing = await Claim.exists(candidate).session(session);
   if (existing) return linkReceipt(onboarding, existing, lead.stage);
-  if (onboarding.status === 'APPROVED') {
+  if (onboarding.status === 'APPROVED' || (onboarding.approval_source === 'ADMIN' && onboarding.status === 'REJECTED')) {
     throw new ApiError(409, 'PARTNER_ALREADY_CREDITED', 'Attribution has already been finalized for this restaurant.');
   }
   if (await Claim.exists({ onboarding_id: onboarding._id }).session(session)) {
@@ -141,7 +182,7 @@ async function linkVerifiedApplication(lead, executive, partner, session, stageA
       $set: { stage: completedLeadStage, stage_at: stageAt },
     }, { session, runValidators: true });
   }
-  await log(onboarding, { action: 'LINK', actor: String(executive), claim_id: claim._id }, session);
+  await log(onboarding, { action, actor: String(executive), claim_id: claim._id }, session);
   return linkReceipt(onboarding, claim, updateStage ? completedLeadStage : lead.stage);
 }
 
@@ -160,7 +201,21 @@ async function review(id, input) {
       }
       throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Approved onboarding is final.');
     }
-    if (approving && (row.partner_status !== 'APPROVED' || !row.source_event_id)) {
+    if (row.approval_source === 'ADMIN' && row.status === 'REJECTED') {
+      if (input.decision === 'REJECT' && row.correction_reason === input.reason) return view(row);
+      throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Rejected onboarding is final.');
+    }
+    if (input.decision === 'REJECT') {
+      if (row.approval_source !== 'ADMIN') {
+        throw new ApiError(409, 'PARTNER_REVIEW_REQUIRED', 'Use the partner workflow for this onboarding.');
+      }
+      row.status = 'REJECTED';
+      row.correction_reason = input.reason;
+      await row.save({ session });
+      await log(row, { action: 'REJECT', actor: 'admin-portal', reason: input.reason }, session);
+      return view(row);
+    }
+    if (approving && row.approval_source !== 'ADMIN' && (row.partner_status !== 'APPROVED' || !row.source_event_id)) {
       throw new ApiError(409, 'PARTNER_APPROVAL_REQUIRED', 'Wait for the restaurant partner to confirm approval.');
     }
     if (approving || input.decision === 'CONFIRM_ATTRIBUTION') {
@@ -235,8 +290,9 @@ async function paginate(model, filter, query) {
   return { items, next_cursor: rows.length > query.limit ? items.at(-1)._id : null };
 }
 
-function list({ status, executive_id, ...page }) {
-  return paginate(Onboarding, { ...(status && { status }), ...(executive_id && { executive_id }) }, page);
+async function list({ status, executive_id, ...page }) {
+  const result = await paginate(Onboarding, { ...(status && { status }), ...(executive_id && { executive_id }) }, page);
+  return { ...result, items: result.items.map(view) };
 }
 
 async function history(id, query, model) {
@@ -248,11 +304,12 @@ async function mobileList(executive, query) {
   const claims = await paginate(Claim, { executive_id: executive }, query);
   const ids = claims.items.map(row => row.onboarding_id);
   const [records, credits] = await Promise.all([
-    Onboarding.find({ _id: { $in: ids } }).select('status attribution_status application_ref correction_reason').lean(),
+    Onboarding.find({ _id: { $in: ids } })
+      .select('status attribution_status application_ref correction_reason approval_source partner_status').lean(),
     Credit.find({ onboarding_id: { $in: ids }, executive_id: executive })
       .select('claim_id commission_month commission_amount_paise').lean(),
   ]);
-  const byId = new Map(records.map(row => [String(row._id), row]));
+  const byId = new Map(records.map(row => [String(row._id), view(row)]));
   const byClaim = new Map(credits.map(credit => [String(credit.claim_id), credit]));
   return { ...claims, items: claims.items.map(row => {
     const onboarding = byId.get(String(row.onboarding_id));
@@ -262,6 +319,6 @@ async function mobileList(executive, query) {
 }
 
 module.exports = { link, review, receive, list, mobileList, verifyApplication, linkVerifiedApplication,
-  transaction,
+  transaction, submitVisitForReview,
   claims: (id, query) => history(id, query, Claim),
   history: (id, query) => history(id, query, Audit) };

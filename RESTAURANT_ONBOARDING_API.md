@@ -4,7 +4,7 @@ Base path is `/api/v1`. Mobile endpoints use the executive access token. Admin e
 
 ## Executive app
 
-For the **Record visit** form, use `POST /api/v1/mobile/visits` on **Save visit**. When the executive selects **Onboarding Complete**, add the real `application_ref` to the normal visit payload:
+For the **Record visit** form, use the existing `POST /api/v1/mobile/visits` on **Save visit**. When the executive selects **Onboarding Complete**, the regular visit payload creates an admin review entry:
 
 ```json
 {
@@ -13,12 +13,11 @@ For the **Record visit** form, use `POST /api/v1/mobile/visits` on **Save visit*
   "event_id": "{{uuid_v4}}",
   "checkin_at": "{{iso_timestamp}}",
   "visit_status": "ONBORDIN_COMPLETE",
-  "remarks": "Onboarding completed.",
-  "application_ref": "{{partner_application_ref}}"
+  "remarks": "Onboarding completed."
 }
 ```
 
-A verified save records the visit and creates the linked onboarding claim in a single transaction. Read `data.onboarding.id` for the onboarding ID. For a newly submitted onboarding on a current visit, `data.status` is `onbording_complete` and `data.onboarding_status` is `SUBMITTED`. Display **Waiting for Admin Approval**. Save other visit statuses with the usual visit payload. A missing or unverified application reference blocks an onboarding-complete visit. Retrying the same saved visit returns the original receipt.
+The save records the visit and creates the onboarding claim in a single transaction. Read `data.onboarding.id` for the onboarding ID. For a new admin review, `data.status` is `onbording_complete` and `data.onboarding_status` is `SUBMITTED`. `data.onboarding.approval_source` is `ADMIN` and `partner_status` is `NOT_REQUIRED`. This path needs no partner application reference. Visits already linked to a partner-managed onboarding continue using that record. Clients that still send `application_ref` use partner verification. Retrying the same saved visit returns the original receipt. Leads saved before this change can enter the queue when the executive records a new completion visit.
 
 `POST /mobile/onboardings/link`
 
@@ -38,6 +37,8 @@ The lead must belong to the signed-in executive. The response includes the onboa
 | GET /admin/onboardings/:id/claims | List eligible claim records for the selected onboarding. Supports after and limit. |
 | GET /admin/onboardings/:id/history | Read review, link and partner-event records. Supports after and limit. |
 | POST /admin/onboardings/:id/review | Resolve attribution or request a correction. |
+
+Open the commission form from `GET /admin/onboardings?status=SUBMITTED`. For `approval_source: ADMIN`, enable **Approve & Save** and **Reject** without waiting for partner approval. For partner-managed records, the existing partner approval requirement applies. Use the onboarding record ID in the review URL. To reject an admin-managed record, send `{"decision":"REJECT","reason":"Documents could not be verified."}`. Rejection records the reason and creates no commission.
 
 ```json
 {"decision":"CONFIRM_ATTRIBUTION","claim_id":"{{claim_id}}","reason":"Verified original executive attribution."}
@@ -94,7 +95,7 @@ Send `raw` as the body. Each retry must retain the exact body and source event I
 
 ## Commission and verification
 
-The field backend records one commission event per canonical partner only when an admin explicitly approves a selected claim after partner approval. Partner webhooks and `CONFIRM_ATTRIBUTION` alone do not generate commission. MongoDB replica-set transactions and the startup-created unique indexes enforce atomic approval and replay handling.
+The field backend creates a commission only when an admin explicitly approves a selected claim. For admin-managed records, the admin is the final approver. For partner-managed records, partner approval must be present first. Admin-managed records use the known partner identity when available and otherwise use the lead identity to prevent repeat credit. MongoDB replica-set transactions and unique indexes enforce atomic approval and replay handling.
 
 Send the following JSON to `POST /api/v1/admin/onboardings/:id/review` for **Approve & Save**:
 

@@ -130,16 +130,14 @@ async function visit(owner, input, partnerConfig) {
   const { application_ref, ...visitFields } = input;
   const event = Visit.findOne({ event_id: input.event_id }).select('+onboarding_submission');
   let partner;
-  if (input.visit_status === 'ONBORDIN_COMPLETE') {
+  const submitsOnboarding = input.visit_status === 'ONBORDIN_COMPLETE';
+  if (submitsOnboarding && application_ref) {
     const existing = await event.clone().lean();
     if (existing) return visitReceipt(existing, owner, input);
-    if (!application_ref) {
-      throw new ApiError(422, 'APPLICATION_REFERENCE_REQUIRED', 'Enter the restaurant partner application reference.');
-    }
     if (!await Lead.exists({ _id: input.lead_id, assigned_executive_id: owner })) throw missing();
     partner = await onboarding.verifyApplication(partnerConfig, application_ref);
   }
-  const transact = partner ? onboarding.transaction : work => mongoose.connection.transaction(work);
+  const transact = submitsOnboarding ? onboarding.transaction : work => mongoose.connection.transaction(work);
   try {
     return await transact(async session => {
       const existing = await event.clone().session(session).lean();
@@ -168,7 +166,12 @@ async function visit(owner, input, partnerConfig) {
         lead.stage = input.visit_status;
         lead.stage_at = at;
       }
-      const receipt = partner ? await onboarding.linkVerifiedApplication(lead, owner, partner, session, at) : null;
+      let receipt;
+      if (submitsOnboarding) {
+        receipt = partner
+          ? await onboarding.linkVerifiedApplication(lead, owner, partner, session, at)
+          : await onboarding.submitVisitForReview(lead, owner, session, at);
+      }
       const [row] = await Visit.create([{
         ...visitFields, executive_id: owner, assignment_id: duty.assignment_id,
         ...(receipt && { onboarding_submission: { application_ref, receipt } }),
