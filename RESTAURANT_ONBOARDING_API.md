@@ -100,10 +100,10 @@ The field backend creates a commission only when an admin explicitly approves a 
 Send the following JSON to `POST /api/v1/admin/onboardings/:id/review` for **Approve & Save**:
 
 ```json
-{"decision":"APPROVE","claim_id":"{{claim_id}}","commission_month":"2026-12","commission_amount_paise":50000,"remarks":"Documents verified."}
+{"decision":"APPROVE","claim_id":"{{claim_id}}","executive_name":"{{executive_name}}","restaurant_name":"{{restaurant_name}}","commission_month":"2026-12","commission_amount_paise":50000,"remarks":"Documents verified."}
 ```
 
-The month uses YYYY-MM and the amount is a positive integer in paise. Remarks are optional. HTTP 200 returns the approved record and `data.commission`. Repeat the same approval to get the saved result. Changing the approval after it is saved returns HTTP 409. Use `GET /api/v1/mobile/onboardings` to read `data.items[].commission` for the selected claim. It contains `commission_month` and `commission_amount_paise`, or is null for uncredited claims and older records without those values.
+The month uses YYYY-MM and the amount is a positive integer in paise. Remarks, `executive_name`, and `restaurant_name` are optional. The claims endpoint returns both names for display. At approval, the backend saves the names from the employee and lead records linked to the selected claim. HTTP 200 returns the approved record and `data.commission` with the saved names, month, and amount. Repeat the same approval to get the saved result. Changing the approval after it is saved returns HTTP 409. The credited executive can read the same fields in `data.items[].commission` from `GET /api/v1/mobile/onboardings`. Older commission records return null for names that were not stored.
 
 1. Link an approved executive's assigned lead to a verified application. Confirm the record is submitted and has no commission event.
 2. Create a competing claim before approval. Confirm attribution becomes disputed.

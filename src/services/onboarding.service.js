@@ -2,6 +2,7 @@
 
 const mongoose = require('mongoose');
 const { Lead } = require('../models/lead.model');
+const Employee = require('../models/employee.model');
 const { Onboarding, Claim, Audit, Event, Credit } = require('../models/onboarding.model');
 const { ApiError } = require('../utils/api-error');
 const { lookup } = require('../validators/onboarding.validator');
@@ -68,15 +69,27 @@ function commissionView(credit) {
   return {
     commission_month: credit.commission_month,
     commission_amount_paise: credit.commission_amount_paise,
+    executive_name: credit.executive_name ?? null,
+    restaurant_name: credit.restaurant_name ?? null,
   };
 }
 
 async function finalize(row, input, session) {
+  const executive = await Employee.findById(row.executive_id).select('fullName').session(session).lean();
+  if (!executive?.fullName) {
+    throw new ApiError(409, 'EXECUTIVE_NAME_UNAVAILABLE', 'The credited executive record has no name.');
+  }
+  const restaurant = await Lead.findById(row.lead_id).select('name').session(session).lean();
+  if (!restaurant?.name) {
+    throw new ApiError(409, 'RESTAURANT_NAME_UNAVAILABLE', 'The restaurant lead has no name.');
+  }
   const approvedAt = new Date();
   const [credit] = await Credit.create([{
     partner_id: row.partner_id, onboarding_id: row._id, lead_id: row.lead_id,
     executive_id: row.executive_id, source_event_id: row.source_event_id, credited_at: approvedAt,
     approval_source: row.approval_source,
+    executive_name: executive.fullName,
+    restaurant_name: restaurant.name,
     claim_id: input.claim_id, commission_month: input.commission_month,
     commission_amount_paise: input.commission_amount_paise, remarks: input.remarks || undefined,
   }], { session });
@@ -300,6 +313,20 @@ async function history(id, query, model) {
   return paginate(model, { onboarding_id: id }, query);
 }
 
+async function claims(id, query) {
+  const result = await history(id, query, Claim);
+  const [executives, restaurants] = await Promise.all([
+    Employee.find({ _id: { $in: result.items.map(row => row.executive_id) } }).select('fullName').lean(),
+    Lead.find({ _id: { $in: result.items.map(row => row.lead_id) } }).select('name').lean(),
+  ]);
+  const names = new Map(executives.map(row => [String(row._id), row.fullName]));
+  const restaurantNames = new Map(restaurants.map(row => [String(row._id), row.name]));
+  return { ...result, items: result.items.map(row => ({
+    ...row, executive_name: names.get(String(row.executive_id)) ?? null,
+    restaurant_name: restaurantNames.get(String(row.lead_id)) ?? null,
+  })) };
+}
+
 async function mobileList(executive, query) {
   const claims = await paginate(Claim, { executive_id: executive }, query);
   const ids = claims.items.map(row => row.onboarding_id);
@@ -307,7 +334,7 @@ async function mobileList(executive, query) {
     Onboarding.find({ _id: { $in: ids } })
       .select('status attribution_status application_ref correction_reason approval_source partner_status').lean(),
     Credit.find({ onboarding_id: { $in: ids }, executive_id: executive })
-      .select('claim_id commission_month commission_amount_paise').lean(),
+      .select('claim_id commission_month commission_amount_paise executive_name restaurant_name').lean(),
   ]);
   const byId = new Map(records.map(row => [String(row._id), view(row)]));
   const byClaim = new Map(credits.map(credit => [String(credit.claim_id), credit]));
@@ -320,5 +347,5 @@ async function mobileList(executive, query) {
 
 module.exports = { link, review, receive, list, mobileList, verifyApplication, linkVerifiedApplication,
   transaction, submitVisitForReview,
-  claims: (id, query) => history(id, query, Claim),
+  claims,
   history: (id, query) => history(id, query, Audit) };

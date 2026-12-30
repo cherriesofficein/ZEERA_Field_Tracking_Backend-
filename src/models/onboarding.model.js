@@ -53,6 +53,8 @@ const credit = new Schema({
   source_event_id: { type: String, required() { return this.approval_source !== 'ADMIN'; } },
   approval_source: { type: String, enum: ['ADMIN', 'PARTNER'], default: 'PARTNER' },
   credited_at: { type: Date, required: true },
+  executive_name: { type: String, trim: true, maxlength: 120 },
+  restaurant_name: { type: String, trim: true, maxlength: 160 },
   claim_id: id('OnboardingClaim', false),
   commission_month: { type: String, match: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/ },
   commission_amount_paise: { type: Number, min: 1, validate: Number.isSafeInteger },
