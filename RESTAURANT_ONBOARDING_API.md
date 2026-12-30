@@ -112,3 +112,5 @@ The month uses YYYY-MM and the amount is a positive integer in paise. Remarks, `
 5. Test a separate rejected application. Confirm the executive sees the reason and no new commission event is created.
 
 The admin claims response includes an executive_image_path for each claim when the executive has a registration. The approval response includes the same field in data.commission. The admin portal server fetches this path using its existing bearer credential. It returns the private registration selfie as JPEG. The image path is null when there is no registration. The mobile commission response does not include this admin-only image path.
+
+The admin claims and approval responses also return `restaurant_image_path` when the selected lead has an uploaded image. Fetch this path through the admin portal server with the same bearer credential. A lead without an image returns null. The approval request does not include image data.

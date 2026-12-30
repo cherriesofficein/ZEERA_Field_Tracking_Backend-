@@ -80,9 +80,19 @@ function executiveImagePath(employee) {
     : null;
 }
 
-function adminCommissionView(credit, executive) {
+function restaurantImagePath(restaurant) {
+  return restaurant?.has_image
+    ? '/api/v1/admin/leads/' + restaurant._id + '/image'
+    : null;
+}
+
+function adminCommissionView(credit, executive, restaurant) {
   const commission = commissionView(credit);
-  return commission ? { ...commission, executive_image_path: executiveImagePath(executive) } : null;
+  return commission ? {
+    ...commission,
+    executive_image_path: executiveImagePath(executive),
+    restaurant_image_path: restaurantImagePath(restaurant),
+  } : null;
 }
 
 async function finalize(row, input, session) {
@@ -90,7 +100,7 @@ async function finalize(row, input, session) {
   if (!executive?.fullName) {
     throw new ApiError(409, 'EXECUTIVE_NAME_UNAVAILABLE', 'The credited executive record has no name.');
   }
-  const restaurant = await Lead.findById(row.lead_id).select('name').session(session).lean();
+  const restaurant = await Lead.findById(row.lead_id).select('name has_image').session(session).lean();
   if (!restaurant?.name) {
     throw new ApiError(409, 'RESTAURANT_NAME_UNAVAILABLE', 'The restaurant lead has no name.');
   }
@@ -106,7 +116,7 @@ async function finalize(row, input, session) {
   }], { session });
   row.approved_at = approvedAt;
   row.status = 'APPROVED';
-  return adminCommissionView(credit, executive);
+  return adminCommissionView(credit, executive, restaurant);
 }
 
 const completedLeadStage = 'ONBORDIN_COMPLETE';
@@ -223,7 +233,8 @@ async function review(id, input) {
         }).session(session).lean();
         if (existing) {
           const executive = await Employee.findById(existing.executive_id).select('registration').session(session).lean();
-          return { ...view(row), commission: adminCommissionView(existing, executive) };
+          const restaurant = await Lead.findById(existing.lead_id).select('has_image').session(session).lean();
+          return { ...view(row), commission: adminCommissionView(existing, executive, restaurant) };
         }
       }
       throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Approved onboarding is final.');
@@ -331,17 +342,19 @@ async function claims(id, query) {
   const result = await history(id, query, Claim);
   const [executives, restaurants] = await Promise.all([
     Employee.find({ _id: { $in: result.items.map(row => row.executive_id) } }).select('fullName registration').lean(),
-    Lead.find({ _id: { $in: result.items.map(row => row.lead_id) } }).select('name').lean(),
+    Lead.find({ _id: { $in: result.items.map(row => row.lead_id) } }).select('name has_image').lean(),
   ]);
   const byExecutive = new Map(executives.map(row => [String(row._id), row]));
-  const restaurantNames = new Map(restaurants.map(row => [String(row._id), row.name]));
+  const byRestaurant = new Map(restaurants.map(row => [String(row._id), row]));
   return { ...result, items: result.items.map(row => {
     const executive = byExecutive.get(String(row.executive_id));
+    const restaurant = byRestaurant.get(String(row.lead_id));
     return {
       ...row,
       executive_name: executive?.fullName ?? null,
       executive_image_path: executiveImagePath(executive),
-      restaurant_name: restaurantNames.get(String(row.lead_id)) ?? null,
+      restaurant_name: restaurant?.name ?? null,
+      restaurant_image_path: restaurantImagePath(restaurant),
     };
   }) };
 }
