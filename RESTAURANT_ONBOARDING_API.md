@@ -110,3 +110,5 @@ The month uses YYYY-MM and the amount is a positive integer in paise. Remarks, `
 3. Deliver a signed partner approval, then submit the admin APPROVE payload with the correct claim, month and amount. Verify the approved status and one commission event.
 4. Retry the same partner event. Confirm the response reports a replay and the commission count is still one.
 5. Test a separate rejected application. Confirm the executive sees the reason and no new commission event is created.
+
+The admin claims response includes an executive_image_path for each claim when the executive has a registration. The approval response includes the same field in data.commission. The admin portal server fetches this path using its existing bearer credential. It returns the private registration selfie as JPEG. The image path is null when there is no registration. The mobile commission response does not include this admin-only image path.

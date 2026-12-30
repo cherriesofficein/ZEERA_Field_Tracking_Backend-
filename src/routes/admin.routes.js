@@ -31,7 +31,7 @@ router.get('/registrations', async (req,res) => {
 router.get('/registrations/:id', async (req,res) => success(res, await admin.detail(parse(id,req.params.id))));
 router.get('/registrations/:id/selfie', async (req,res) => {
   const photo = await cards.registrationSelfie(req.app.locals.auth, parse(id,req.params.id));
-  res.type('jpeg').send(photo);
+  res.set('Cache-Control', 'private, no-store').type('jpeg').send(photo);
 });
 
 router.post('/registrations/:id/approve', async (req,res) => success(res, await admin.approve(parse(id,req.params.id))));

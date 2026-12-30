@@ -74,8 +74,19 @@ function commissionView(credit) {
   };
 }
 
+function executiveImagePath(employee) {
+  return employee?.registration
+    ? '/api/v1/admin/registrations/' + employee.registration + '/selfie'
+    : null;
+}
+
+function adminCommissionView(credit, executive) {
+  const commission = commissionView(credit);
+  return commission ? { ...commission, executive_image_path: executiveImagePath(executive) } : null;
+}
+
 async function finalize(row, input, session) {
-  const executive = await Employee.findById(row.executive_id).select('fullName').session(session).lean();
+  const executive = await Employee.findById(row.executive_id).select('fullName registration').session(session).lean();
   if (!executive?.fullName) {
     throw new ApiError(409, 'EXECUTIVE_NAME_UNAVAILABLE', 'The credited executive record has no name.');
   }
@@ -95,7 +106,7 @@ async function finalize(row, input, session) {
   }], { session });
   row.approved_at = approvedAt;
   row.status = 'APPROVED';
-  return commissionView(credit);
+  return adminCommissionView(credit, executive);
 }
 
 const completedLeadStage = 'ONBORDIN_COMPLETE';
@@ -210,7 +221,10 @@ async function review(id, input) {
           claim_id: input.claim_id, commission_month: input.commission_month,
           commission_amount_paise: input.commission_amount_paise, remarks: input.remarks || null,
         }).session(session).lean();
-        if (existing) return { ...view(row), commission: commissionView(existing) };
+        if (existing) {
+          const executive = await Employee.findById(existing.executive_id).select('registration').session(session).lean();
+          return { ...view(row), commission: adminCommissionView(existing, executive) };
+        }
       }
       throw new ApiError(409, 'ONBOARDING_FINALIZED', 'Approved onboarding is final.');
     }
@@ -316,15 +330,20 @@ async function history(id, query, model) {
 async function claims(id, query) {
   const result = await history(id, query, Claim);
   const [executives, restaurants] = await Promise.all([
-    Employee.find({ _id: { $in: result.items.map(row => row.executive_id) } }).select('fullName').lean(),
+    Employee.find({ _id: { $in: result.items.map(row => row.executive_id) } }).select('fullName registration').lean(),
     Lead.find({ _id: { $in: result.items.map(row => row.lead_id) } }).select('name').lean(),
   ]);
-  const names = new Map(executives.map(row => [String(row._id), row.fullName]));
+  const byExecutive = new Map(executives.map(row => [String(row._id), row]));
   const restaurantNames = new Map(restaurants.map(row => [String(row._id), row.name]));
-  return { ...result, items: result.items.map(row => ({
-    ...row, executive_name: names.get(String(row.executive_id)) ?? null,
-    restaurant_name: restaurantNames.get(String(row.lead_id)) ?? null,
-  })) };
+  return { ...result, items: result.items.map(row => {
+    const executive = byExecutive.get(String(row.executive_id));
+    return {
+      ...row,
+      executive_name: executive?.fullName ?? null,
+      executive_image_path: executiveImagePath(executive),
+      restaurant_name: restaurantNames.get(String(row.lead_id)) ?? null,
+    };
+  }) };
 }
 
 async function mobileList(executive, query) {
