@@ -17,7 +17,7 @@ For the **Record visit** form, use the existing `POST /api/v1/mobile/visits` on 
 }
 ```
 
-The save records the visit and creates the onboarding claim in a single transaction. Read `data.onboarding.id` for the onboarding ID. For a new admin review, `data.status` is `onbording_complete` and `data.onboarding_status` is `SUBMITTED`. `data.onboarding.approval_source` is `ADMIN` and `partner_status` is `NOT_REQUIRED`. This path needs no partner application reference. Visits already linked to a partner-managed onboarding continue using that record. Clients that still send `application_ref` use partner verification. Retrying the same saved visit returns the original receipt. Leads saved before this change can enter the queue when the executive records a new completion visit.
+The save records the visit and creates the onboarding claim in a single transaction. Read `data.onboarding.id` for the onboarding ID. The Save Visit response uses `data.status: "onbording_complete"` for the visit completion. The admin queue tracks approval separately and reports `approval_source: "ADMIN"` for new admin-managed records. This path needs no partner application reference. Visits already linked to a partner-managed onboarding continue using that record. Clients that still send `application_ref` use partner verification. Retrying the same saved visit returns the original receipt in the current response format. Leads saved before this change can enter the queue when the executive records a new completion visit.
 
 `POST /mobile/onboardings/link`
 

@@ -105,11 +105,10 @@ function presentVisit(row) {
 }
 
 function visitResult(visit, replayed, receipt) {
-  return {
-    visit: presentVisit(visit),
-    replayed,
-    ...(receipt && { onboarding: receipt, status: receipt.status, onboarding_status: receipt.onboarding_status }),
-  };
+  const result = { visit: presentVisit(visit), replayed };
+  if (!receipt) return result;
+  const { status, onboarding_status, approval_source, ...onboardingDetails } = receipt;
+  return { ...result, status: 'onbording_complete', onboarding: onboardingDetails };
 }
 
 function visitReceipt(existing, owner, input) {
