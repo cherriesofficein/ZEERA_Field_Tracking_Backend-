@@ -114,3 +114,11 @@ The month uses YYYY-MM and the amount is a positive integer in paise. Remarks, `
 The admin claims response includes an executive_image_path for each claim when the executive has a registration. The approval response includes the same field in data.commission. The admin portal server fetches this path using its existing bearer credential. It returns the private registration selfie as JPEG. The image path is null when there is no registration. The mobile commission response does not include this admin-only image path.
 
 The admin claims and approval responses also return `restaurant_image_path` when the selected lead has an uploaded image. Fetch this path through the admin portal server with the same bearer credential. A lead without an image returns null. The approval request does not include image data.
+
+## Mobile commission summary
+
+GET /api/v1/mobile/commissions
+
+Send Authorization: Bearer {{access_token}}. There is no request body. Optional query parameters are limit (default 25, maximum 100) and after (the previous response's data.next_cursor). The endpoint uses the signed-in executive's identity.
+
+Each data.items entry includes lead_id, onboarding_id, restaurant_name, executive_name, commission_month, commission_amount_paise, and credited_at. data.total_commission_paise is the total across all pages, data.commission_count is the number of commission records, and data.currency is INR. Divide paise by 100 to display rupees. A historical record without an amount returns a null amount, is excluded from the sum, and contributes to data.missing_amount_count. An executive with no commission records gets an empty list and zero totals.

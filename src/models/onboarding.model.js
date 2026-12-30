@@ -61,6 +61,7 @@ const credit = new Schema({
   remarks: String,
 }, { collection: 'commission_events', versionKey: false });
 credit.index({ executive_id: 1, onboarding_id: 1 });
+credit.index({ executive_id: 1, _id: -1 });
 
 module.exports = {
   Onboarding: model('Onboarding', schema),

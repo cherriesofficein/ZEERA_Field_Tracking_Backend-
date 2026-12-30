@@ -377,7 +377,52 @@ async function mobileList(executive, query) {
   }) };
 }
 
-module.exports = { link, review, receive, list, mobileList, verifyApplication, linkVerifiedApplication,
+async function mobileCommissions(executive, { after, limit }) {
+  const { ObjectId } = mongoose.Types;
+  const [result] = await Credit.aggregate([
+    { $match: { executive_id: new ObjectId(executive) } },
+    { $sort: { _id: -1 } },
+    { $facet: {
+      items: [
+        ...(after ? [{ $match: { _id: { $lt: new ObjectId(after) } } }] : []),
+        { $limit: limit + 1 },
+        { $project: {
+          onboarding_id: 1, lead_id: 1, restaurant_name: 1, executive_name: 1,
+          commission_month: 1, commission_amount_paise: 1, credited_at: 1,
+        } },
+      ],
+      totals: [{ $group: {
+        _id: null,
+        total_commission_paise: { $sum: '$commission_amount_paise' },
+        commission_count: { $sum: 1 },
+        missing_amount_count: { $sum: { $cond: [{ $isNumber: '$commission_amount_paise' }, 0, 1] } },
+      } }],
+    } },
+  ]);
+  const { total_commission_paise = 0, commission_count = 0, missing_amount_count = 0 } = result.totals[0] ?? {};
+  const page = result.items.slice(0, limit);
+  const missingNames = page.filter(item => !item.restaurant_name).map(item => item.lead_id);
+  const leads = missingNames.length
+    ? await Lead.find({ _id: { $in: missingNames } }).select('name').lean()
+    : [];
+  const names = new Map(leads.map(lead => [String(lead._id), lead.name]));
+  return {
+    currency: 'INR',
+    total_commission_paise,
+    commission_count,
+    missing_amount_count,
+    items: page.map(item => ({
+      ...item,
+      restaurant_name: item.restaurant_name ?? names.get(String(item.lead_id)) ?? null,
+      executive_name: item.executive_name ?? null,
+      commission_month: item.commission_month ?? null,
+      commission_amount_paise: item.commission_amount_paise ?? null,
+    })),
+    next_cursor: result.items.length > limit ? page.at(-1)._id : null,
+  };
+}
+
+module.exports = { link, review, receive, list, mobileList, mobileCommissions, verifyApplication, linkVerifiedApplication,
   transaction, submitVisitForReview,
   claims,
   history: (id, query) => history(id, query, Audit) };
