@@ -12,7 +12,9 @@ const date = z.iso.datetime({ offset: true }).transform(value => new Date(value)
 const pin = z.string().regex(/^[1-9][0-9]{5}$/);
 const stage = z.enum(stages);
 function visitStatus(value) {
-  const normalized = value?.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const raw = value?.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const normalized = ['ONBOARDING_COMPLETE', 'ONBOARDING_COMPLETED', 'ONBORDING_COMPLETE'].includes(raw)
+    ? 'ONBORDIN_COMPLETE' : raw;
   return normalized !== 'NEW' && stages.includes(normalized) ? normalized : undefined;
 }
 const visitStatusField = text(120).transform(visitStatus).pipe(z.enum(stages.filter(value => value !== 'NEW')));
@@ -51,12 +53,15 @@ module.exports = {
   adminList: z.strictObject({ ...leadFilters, executive_id: id.optional() }),
   mobileList: z.strictObject(leadFilters),
   visit: z.strictObject({ lead_id: id, duty_id: id, event_id: z.uuidv4().transform(value => value.toLowerCase()),
-    checkin_at: date, remarks: text(2000), outcome: text(120).optional(), visit_status: visitStatusField.optional() })
+    checkin_at: date, remarks: text(2000), outcome: text(120).optional(), visit_status: visitStatusField.optional(),
+    application_ref: z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/).optional() })
     .refine(value => Boolean(value.visit_status || value.outcome))
     .refine(value => !value.visit_status || !value.outcome || value.visit_status === visitStatus(value.outcome))
     .transform(value => {
       const status = value.visit_status ?? visitStatus(value.outcome);
       return { ...value, outcome: status ?? value.outcome, ...(status && { visit_status: status }) };
+    }).refine(value => !value.application_ref || value.visit_status === 'ONBORDIN_COMPLETE', {
+      path: ['application_ref'],
     }),
   visitStatus,
   correction: z.strictObject({ reason: text(500), remarks: text(2000), outcome: text(120).optional() }),

@@ -66,7 +66,7 @@ mobile.post('/leads', executiveOnly, async (req, res) =>
 mobile.get('/leads/:id/visits', executiveOnly, async (req, res) =>
   send(res, await leads.visits(leadId(req), parse(rules.cursor, req.query), executive(req))));
 mobile.post('/visits', executiveOnly, async (req, res) => {
-  const result = await leads.visit(executive(req), parse(rules.visit, req.body));
+  const result = await leads.visit(executive(req), parse(rules.visit, req.body), req.app.locals.partner);
   return send(res, result, result.replayed ? 200 : 201);
 });
 mobile.post('/followups', executiveOnly, async (req, res) =>

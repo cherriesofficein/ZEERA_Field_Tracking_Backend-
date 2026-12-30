@@ -103,39 +103,46 @@ async function link(config, executive, input) {
   const partner = await verifyApplication(config, input.application_ref);
   return transaction(async session => {
     const lead = await Lead.findOneAndUpdate({ _id: input.lead_id, assigned_executive_id: executive },
-      { $inc: { revision: 1 } }, { session, timestamps: false }).lean();
+      { $inc: { revision: 1 } }, { session, timestamps: false }).select('+stage_at').lean();
     if (!lead) throw new ApiError(404, 'LEAD_NOT_FOUND', 'Lead not found.');
-    if (lead.partner_id ? String(lead.partner_id) !== partner.partner_id :
-        !lead.normalized_phone || lead.normalized_phone !== partner.restaurant_phone) throw invalidPartner();
-
-    let onboarding = await lock({ partner_id: partner.partner_id }, session);
-    if (onboarding && onboarding.application_ref !== partner.application_ref ||
-        !onboarding && await Onboarding.exists({ application_ref: partner.application_ref }).session(session)) {
-      throw new ApiError(409, 'PARTNER_LINK_CONFLICT', 'The application or restaurant is already linked.');
-    }
-    if (!onboarding) {
-      [onboarding] = await Onboarding.create([{
-        partner_id: partner.partner_id, application_ref: partner.application_ref,
-        lead_id: lead._id, executive_id: executive,
-      }], { session });
-    }
-    const candidate = { onboarding_id: onboarding._id, lead_id: lead._id, executive_id: executive };
-    const existing = await Claim.exists(candidate).session(session);
-    if (existing) return linkReceipt(onboarding, existing, lead.stage);
-    if (onboarding.status === 'APPROVED') {
-      throw new ApiError(409, 'PARTNER_ALREADY_CREDITED', 'Attribution has already been finalized for this restaurant.');
-    }
-    if (await Claim.exists({ onboarding_id: onboarding._id }).session(session)) {
-      onboarding.attribution_status = 'DISPUTED';
-      await onboarding.save({ session });
-    }
-    const [claim] = await Claim.create([candidate], { session });
-    await Lead.updateOne({ _id: lead._id }, {
-      $set: { stage: completedLeadStage, stage_at: new Date() },
-    }, { session, runValidators: true });
-    await log(onboarding, { action: 'LINK', actor: String(executive), claim_id: claim._id }, session);
-    return linkReceipt(onboarding, claim, completedLeadStage);
+    return linkVerifiedApplication(lead, executive, partner, session);
   });
+}
+
+async function linkVerifiedApplication(lead, executive, partner, session, stageAt = new Date()) {
+  if (lead.partner_id ? String(lead.partner_id) !== partner.partner_id :
+      !lead.normalized_phone || lead.normalized_phone !== partner.restaurant_phone) throw invalidPartner();
+
+  let onboarding = await lock({ partner_id: partner.partner_id }, session);
+  if (onboarding && onboarding.application_ref !== partner.application_ref ||
+      !onboarding && await Onboarding.exists({ application_ref: partner.application_ref }).session(session)) {
+    throw new ApiError(409, 'PARTNER_LINK_CONFLICT', 'The application or restaurant is already linked.');
+  }
+  if (!onboarding) {
+    [onboarding] = await Onboarding.create([{
+      partner_id: partner.partner_id, application_ref: partner.application_ref,
+      lead_id: lead._id, executive_id: executive,
+    }], { session });
+  }
+  const candidate = { onboarding_id: onboarding._id, lead_id: lead._id, executive_id: executive };
+  const existing = await Claim.exists(candidate).session(session);
+  if (existing) return linkReceipt(onboarding, existing, lead.stage);
+  if (onboarding.status === 'APPROVED') {
+    throw new ApiError(409, 'PARTNER_ALREADY_CREDITED', 'Attribution has already been finalized for this restaurant.');
+  }
+  if (await Claim.exists({ onboarding_id: onboarding._id }).session(session)) {
+    onboarding.attribution_status = 'DISPUTED';
+    await onboarding.save({ session });
+  }
+  const [claim] = await Claim.create([candidate], { session });
+  const updateStage = !lead.stage_at || stageAt > lead.stage_at;
+  if (updateStage) {
+    await Lead.updateOne({ _id: lead._id }, {
+      $set: { stage: completedLeadStage, stage_at: stageAt },
+    }, { session, runValidators: true });
+  }
+  await log(onboarding, { action: 'LINK', actor: String(executive), claim_id: claim._id }, session);
+  return linkReceipt(onboarding, claim, updateStage ? completedLeadStage : lead.stage);
 }
 
 async function review(id, input) {
@@ -254,6 +261,7 @@ async function mobileList(executive, query) {
   }) };
 }
 
-module.exports = { link, review, receive, list, mobileList,
+module.exports = { link, review, receive, list, mobileList, verifyApplication, linkVerifiedApplication,
+  transaction,
   claims: (id, query) => history(id, query, Claim),
   history: (id, query) => history(id, query, Audit) };

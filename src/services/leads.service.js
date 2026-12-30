@@ -10,6 +10,7 @@ const Assignment = require('../models/territory-assignment.model');
 const Employee = require('../models/employee.model');
 const { ApiError } = require('../utils/api-error');
 const { visitStatus } = require('../validators/leads.validator');
+const onboarding = require('./onboarding.service');
 
 const adminActor = 'admin-portal';
 const key = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -103,22 +104,45 @@ function presentVisit(row) {
   return status ? { ...row, visit_status: status } : row;
 }
 
+function visitResult(visit, replayed, receipt) {
+  return {
+    visit: presentVisit(visit),
+    replayed,
+    ...(receipt && { onboarding: receipt, status: receipt.status, onboarding_status: receipt.onboarding_status }),
+  };
+}
+
 function visitReceipt(existing, owner, input) {
+  const { onboarding_submission: submission, ...visit } = existing;
   const idFields = ['lead_id', 'duty_id'];
   if (!same(existing.executive_id, owner) ||
       idFields.some(field => !same(existing[field], input[field])) ||
       existing.checkin_at.getTime() !== input.checkin_at.getTime() ||
-      existing.remarks !== input.remarks || (visitStatus(existing.outcome) ?? existing.outcome) !== input.outcome) {
+      existing.remarks !== input.remarks || (visitStatus(existing.outcome) ?? existing.outcome) !== input.outcome ||
+      submission?.application_ref !== input.application_ref) {
     throw new ApiError(409, 'VISIT_EVENT_CONFLICT', 'This visit event ID is already in use.');
   }
-  return { visit: presentVisit(existing), replayed: true };
+  return visitResult(visit, true, submission?.receipt);
 }
 
-async function visit(owner, input) {
+async function visit(owner, input, partnerConfig) {
   const receivedAt = new Date();
+  const { application_ref, ...visitFields } = input;
+  const event = Visit.findOne({ event_id: input.event_id }).select('+onboarding_submission');
+  let partner;
+  if (input.visit_status === 'ONBORDIN_COMPLETE') {
+    const existing = await event.clone().lean();
+    if (existing) return visitReceipt(existing, owner, input);
+    if (!application_ref) {
+      throw new ApiError(422, 'APPLICATION_REFERENCE_REQUIRED', 'Enter the restaurant partner application reference.');
+    }
+    if (!await Lead.exists({ _id: input.lead_id, assigned_executive_id: owner })) throw missing();
+    partner = await onboarding.verifyApplication(partnerConfig, application_ref);
+  }
+  const transact = partner ? onboarding.transaction : work => mongoose.connection.transaction(work);
   try {
-    return await mongoose.connection.transaction(async session => {
-      const existing = await Visit.findOne({ event_id: input.event_id }).session(session).lean();
+    return await transact(async session => {
+      const existing = await event.clone().session(session).lean();
       if (existing) return visitReceipt(existing, owner, input);
       const duty = await Duty.findOneAndUpdate({ _id: input.duty_id, executive_id: owner },
         { $inc: { tracking_revision: 1 } }, { session, timestamps: false }).lean();
@@ -139,15 +163,23 @@ async function visit(owner, input) {
       if (lead.pin !== duty.pin) {
         throw new ApiError(422, 'VISIT_PIN_MISMATCH', 'The lead PIN must match the duty PIN.');
       }
-      const [row] = await Visit.create([{ ...input, executive_id: owner, assignment_id: duty.assignment_id }], { session });
       if (input.visit_status && (!lead.stage_at || at > lead.stage_at)) {
         await Lead.updateOne({ _id: lead._id }, { $set: { stage: input.visit_status, stage_at: at } }, { session });
+        lead.stage = input.visit_status;
+        lead.stage_at = at;
       }
-      return { visit: row.toObject(), replayed: false };
+      const receipt = partner ? await onboarding.linkVerifiedApplication(lead, owner, partner, session, at) : null;
+      const [row] = await Visit.create([{
+        ...visitFields, executive_id: owner, assignment_id: duty.assignment_id,
+        ...(receipt && { onboarding_submission: { application_ref, receipt } }),
+      }], { session });
+      const visit = row.toObject();
+      delete visit.onboarding_submission;
+      return visitResult(visit, false, receipt);
     });
   } catch (error) {
     if (error.code !== 11000) throw error;
-    const existing = await Visit.findOne({ event_id: input.event_id }).lean();
+    const existing = await event.clone().lean();
     if (!existing) throw error;
     return visitReceipt(existing, owner, input);
   }

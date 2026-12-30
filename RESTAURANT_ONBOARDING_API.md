@@ -4,6 +4,22 @@ Base path is `/api/v1`. Mobile endpoints use the executive access token. Admin e
 
 ## Executive app
 
+For the **Record visit** form, use `POST /api/v1/mobile/visits` on **Save visit**. When the executive selects **Onboarding Complete**, add the real `application_ref` to the normal visit payload:
+
+```json
+{
+  "lead_id": "{{lead_id}}",
+  "duty_id": "{{duty_id}}",
+  "event_id": "{{uuid_v4}}",
+  "checkin_at": "{{iso_timestamp}}",
+  "visit_status": "ONBORDIN_COMPLETE",
+  "remarks": "Onboarding completed.",
+  "application_ref": "{{partner_application_ref}}"
+}
+```
+
+A verified save records the visit and creates the linked onboarding claim in a single transaction. Read `data.onboarding.id` for the onboarding ID. For a newly submitted onboarding on a current visit, `data.status` is `onbording_complete` and `data.onboarding_status` is `SUBMITTED`. Display **Waiting for Admin Approval**. Save other visit statuses with the usual visit payload. A missing or unverified application reference blocks an onboarding-complete visit. Retrying the same saved visit returns the original receipt.
+
 `POST /mobile/onboardings/link`
 
 ```json
