@@ -10,7 +10,9 @@ Base path is `/api/v1`. Mobile endpoints use the executive access token. Admin e
 {"lead_id":"{{lead_id}}","application_ref":"{{partner_application_ref}}"}
 ```
 
-The lead must belong to the signed-in executive. The response includes the onboarding `id`, `claim_id`, `status`, `attribution_status` and `correction_reason`. Repeat the same link to get the existing claim. A competing claim sets attribution to `DISPUTED` before approval. `GET /mobile/onboardings?limit=25&after={{cursor}}` lists the signed-in executive's claims and application status.
+Use this request as the existing lead's **Save** action when the executive selects **Onboarding Complete**. Include the verified partner application reference in that form. A new verified link creates the claim and sets the lead stage to `ONBORDIN_COMPLETE` in one transaction. The Save response returns `data.status: "onbording_complete"` and `data.onboarding_status: "SUBMITTED"`. Use `onboarding_status` to show **Waiting for Admin Approval**. A successful save does not approve the onboarding or award commission.
+
+The lead must belong to the signed-in executive. The response includes the onboarding `id`, `claim_id`, `status`, `attribution_status`, `correction_reason`, and `lead_stage`. Repeating the same link returns the existing claim and current lead stage. A competing claim sets attribution to `DISPUTED` before approval. `GET /mobile/onboardings?limit=25&after={{cursor}}` lists the signed-in executive's claims and application status.
 
 ## Admin portal
 

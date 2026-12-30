@@ -80,6 +80,22 @@ async function finalize(row, input, session) {
   return commissionView(credit);
 }
 
+const completedLeadStage = 'ONBORDIN_COMPLETE';
+
+function linkReceipt(onboarding, claim, leadStage) {
+  return {
+    id: onboarding._id,
+    claim_id: claim._id,
+    status: onboarding.status === 'SUBMITTED' && leadStage === completedLeadStage
+      ? 'onbording_complete'
+      : onboarding.status,
+    onboarding_status: onboarding.status,
+    attribution_status: onboarding.attribution_status,
+    correction_reason: onboarding.correction_reason ?? null,
+    lead_stage: leadStage,
+  };
+}
+
 async function link(config, executive, input) {
   if (!await Lead.exists({ _id: input.lead_id, assigned_executive_id: executive })) {
     throw new ApiError(404, 'LEAD_NOT_FOUND', 'Lead not found.');
@@ -105,8 +121,7 @@ async function link(config, executive, input) {
     }
     const candidate = { onboarding_id: onboarding._id, lead_id: lead._id, executive_id: executive };
     const existing = await Claim.exists(candidate).session(session);
-    if (existing) return { id: onboarding._id, claim_id: existing._id, status: onboarding.status,
-      attribution_status: onboarding.attribution_status, correction_reason: onboarding.correction_reason ?? null };
+    if (existing) return linkReceipt(onboarding, existing, lead.stage);
     if (onboarding.status === 'APPROVED') {
       throw new ApiError(409, 'PARTNER_ALREADY_CREDITED', 'Attribution has already been finalized for this restaurant.');
     }
@@ -115,9 +130,11 @@ async function link(config, executive, input) {
       await onboarding.save({ session });
     }
     const [claim] = await Claim.create([candidate], { session });
+    await Lead.updateOne({ _id: lead._id }, {
+      $set: { stage: completedLeadStage, stage_at: new Date() },
+    }, { session, runValidators: true });
     await log(onboarding, { action: 'LINK', actor: String(executive), claim_id: claim._id }, session);
-    return { id: onboarding._id, claim_id: claim._id, status: onboarding.status,
-      attribution_status: onboarding.attribution_status, correction_reason: onboarding.correction_reason ?? null };
+    return linkReceipt(onboarding, claim, completedLeadStage);
   });
 }
 
