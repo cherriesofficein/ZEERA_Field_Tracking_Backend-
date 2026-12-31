@@ -446,11 +446,27 @@ async function mobileCommissions(executive, { after, limit, month, payment_after
         } }],
       } },
     ]),
-    Lead.countDocuments({
-      assigned_executive_id: owner,
-      stage: 'DOCUMENTS_PENDING',
-      ...(period && { $or: [{ stage_at: period }, { stage_at: null, updatedAt: period }] }),
-    }),
+    Lead.aggregate([
+      { $match: {
+        assigned_executive_id: owner,
+        stage: 'DOCUMENTS_PENDING',
+        ...(period && { $or: [{ stage_at: period }, { stage_at: null, updatedAt: period }] }),
+      } },
+      { $project: { _id: 1 } },
+      { $unionWith: {
+        coll: Onboarding.collection.name,
+        pipeline: [
+          { $match: {
+            executive_id: owner,
+            status: 'SUBMITTED',
+            ...(period && { createdAt: period }),
+          } },
+          { $project: { _id: '$lead_id' } },
+        ],
+      } },
+      { $group: { _id: '$_id' } },
+      { $count: 'count' },
+    ]).then(rows => rows[0]?.count ?? 0),
     Onboarding.aggregate([
       { $match: { executive_id: owner, status: 'REJECTED' } },
       { $lookup: {
