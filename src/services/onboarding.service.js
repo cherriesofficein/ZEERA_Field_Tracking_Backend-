@@ -384,21 +384,22 @@ async function mobileList(executive, query) {
   }) };
 }
 
-function claimPeriod(month) {
-  if (!month) return {};
+function earningsPeriod(month) {
+  if (!month) return null;
   const [year, monthNumber] = month.split('-').map(Number);
   const indiaOffset = 330 * 60_000;
-  return { createdAt: {
+  return {
     $gte: new Date(Date.UTC(year, monthNumber - 1, 1) - indiaOffset),
     $lt: new Date(Date.UTC(year, monthNumber, 1) - indiaOffset),
-  } };
+  };
 }
 
 async function mobileCommissions(executive, { after, limit, month, payment_after }) {
   const { ObjectId } = mongoose.Types;
   const owner = new ObjectId(executive);
   const scope = { executive_id: owner, ...(month && { commission_month: month }) };
-  const [[result], counts, payments] = await Promise.all([
+  const period = earningsPeriod(month);
+  const [[result], pendingCount, rejectedCount, payments] = await Promise.all([
     Credit.aggregate([
       { $match: scope },
       { $sort: { _id: -1 } },
@@ -445,18 +446,28 @@ async function mobileCommissions(executive, { after, limit, month, payment_after
         } }],
       } },
     ]),
-    Claim.aggregate([
-      { $match: { executive_id: owner, ...claimPeriod(month) } },
-      { $group: { _id: '$onboarding_id' } },
-      { $lookup: { from: Onboarding.collection.name, localField: '_id', foreignField: '_id', as: 'review' } },
-      { $unwind: '$review' },
-      { $match: { 'review.status': { $in: ['REJECTED', 'SUBMITTED', 'CORRECTION_REQUIRED'] } } },
-      { $group: { _id: '$review.status', count: { $sum: 1 } } },
-    ]),
+    Lead.countDocuments({
+      assigned_executive_id: owner,
+      stage: 'DOCUMENTS_PENDING',
+      ...(period && { $or: [{ stage_at: period }, { stage_at: null, updatedAt: period }] }),
+    }),
+    Onboarding.aggregate([
+      { $match: { executive_id: owner, status: 'REJECTED' } },
+      { $lookup: {
+        from: Audit.collection.name, localField: '_id', foreignField: 'onboarding_id', as: 'admin_rejection',
+        pipeline: [
+          { $match: { action: 'REJECT', actor: 'admin-portal', ...(period && { createdAt: period }) } },
+          { $limit: 1 },
+          { $project: { _id: 1 } },
+        ],
+      } },
+      { $match: { 'admin_rejection.0': { $exists: true } } },
+      { $count: 'count' },
+    ]).then(rows => rows[0]?.count ?? 0),
     Ledger.find({ ...scope, type: 'PAYMENT', ...(payment_after && { _id: { $lt: payment_after } }) })
       .select('commission_id commission_month amount_paise reference event_at').sort({ _id: -1 }).limit(limit + 1).lean(),
   ]);
-  
+
   const { total_commission_paise = 0, commission_count = 0, missing_amount_count = 0 } = result.totals[0] ?? {};
   const page = result.items.slice(0, limit);
   const missingNames = page.filter(item => !item.restaurant_name).map(item => item.lead_id);
@@ -465,7 +476,6 @@ async function mobileCommissions(executive, { after, limit, month, payment_after
     : [];
   const names = new Map(leads.map(lead => [String(lead._id), lead.name]));
   const totals = result.totals[0] ?? {};
-  const statusCounts = new Map(counts.map(row => [row._id, row.count]));
   const paymentPage = payments.slice(0, limit);
   return {
     currency: 'INR',
@@ -476,8 +486,8 @@ async function mobileCommissions(executive, { after, limit, month, payment_after
       outstanding_paise: totals.outstanding_paise ?? 0,
       overpaid_paise: totals.overpaid_paise ?? 0,
       approved_count: commission_count - (totals.reversal_count ?? 0),
-      pending_count: (statusCounts.get('SUBMITTED') ?? 0) + (statusCounts.get('CORRECTION_REQUIRED') ?? 0),
-      rejected_count: statusCounts.get('REJECTED') ?? 0,
+      pending_count: pendingCount,
+      rejected_count: rejectedCount,
       reversal_count: totals.reversal_count ?? 0,
     },
     total_commission_paise,
