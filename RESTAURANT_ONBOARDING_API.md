@@ -122,3 +122,13 @@ GET /api/v1/mobile/commissions
 Send Authorization: Bearer {{access_token}}. There is no request body. Optional query parameters are limit (default 25, maximum 100) and after (the previous response's data.next_cursor). The endpoint uses the signed-in executive's identity.
 
 Each data.items entry includes lead_id, onboarding_id, restaurant_name, executive_name, commission_month, commission_amount_paise, and credited_at. data.total_commission_paise is the total across all pages, data.commission_count is the number of commission records, and data.currency is INR. Divide paise by 100 to display rupees. A historical record without an amount returns a null amount, is excluded from the sum, and contributes to data.missing_amount_count. An executive with no commission records gets an empty list and zero totals.
+
+### Monthly statement and payment history
+
+GET /api/v1/mobile/commissions?month=2026-12&limit=25
+
+The request uses the executive bearer token and has an empty body. The optional month uses YYYY-MM. Without month the endpoint returns the all-time view. The summary includes net_earned_paise, paid_paise, outstanding_paise, overpaid_paise, approved_count, pending_count, rejected_count, and reversal_count. It covers the full selection even when either list is paginated. Approved means credited and not reversed. Pending includes submitted and correction-required reviews. Pending and rejected counts use the claim submission month in Asia/Kolkata and the current review status. Commissions and their payments and reversals are assigned to the commission month. An entry without a stored month is visible in the all-time view.
+
+Use data.items for commission history. Each item has status EARNED or REVERSED, and paid_paise, outstanding_paise, reversed_paise and reversed_at. For the earning card use data.summary.net_earned_paise. The existing total_commission_paise field represents gross credits before reversals. Payment history is in data.payment_history.items, with the amount, reference, recorded time and status PAID. Pass next_cursor as after for commission history, and payment_history.next_cursor as payment_after for payments.
+
+Payment and reversal fields reflect existing recorded transactions. If none exist, payment history is empty and the paid and reversal totals are zero.

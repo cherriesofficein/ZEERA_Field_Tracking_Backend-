@@ -3,7 +3,7 @@
 const mongoose = require('mongoose');
 const { Lead } = require('../models/lead.model');
 const Employee = require('../models/employee.model');
-const { Onboarding, Claim, Audit, Event, Credit } = require('../models/onboarding.model');
+const { Onboarding, Claim, Audit, Event, Credit, Ledger } = require('../models/onboarding.model');
 const { ApiError } = require('../utils/api-error');
 const { lookup } = require('../validators/onboarding.validator');
 
@@ -90,6 +90,7 @@ function adminCommissionView(credit, executive, restaurant) {
   const commission = commissionView(credit);
   return commission ? {
     ...commission,
+    commission_id: credit._id,
     executive_image_path: executiveImagePath(executive),
     restaurant_image_path: restaurantImagePath(restaurant),
   } : null;
@@ -330,7 +331,13 @@ async function paginate(model, filter, query) {
 
 async function list({ status, executive_id, ...page }) {
   const result = await paginate(Onboarding, { ...(status && { status }), ...(executive_id && { executive_id }) }, page);
-  return { ...result, items: result.items.map(view) };
+  const approved = result.items.filter(row => row.status === 'APPROVED');
+  const credits = approved.length ? await Credit.find({ onboarding_id: { $in: approved.map(row => row._id) } })
+    .select('onboarding_id').lean() : [];
+  const byOnboarding = new Map(credits.map(credit => [String(credit.onboarding_id), credit._id]));
+  return { ...result, items: result.items.map(row => ({
+    ...view(row), commission_id: byOnboarding.get(String(row._id)) ?? null,
+  })) };
 }
 
 async function history(id, query, model) {
@@ -377,27 +384,77 @@ async function mobileList(executive, query) {
   }) };
 }
 
-async function mobileCommissions(executive, { after, limit }) {
+function claimPeriod(month) {
+  if (!month) return {};
+  const [year, monthNumber] = month.split('-').map(Number);
+  const indiaOffset = 330 * 60_000;
+  return { createdAt: {
+    $gte: new Date(Date.UTC(year, monthNumber - 1, 1) - indiaOffset),
+    $lt: new Date(Date.UTC(year, monthNumber, 1) - indiaOffset),
+  } };
+}
+
+async function mobileCommissions(executive, { after, limit, month, payment_after }) {
   const { ObjectId } = mongoose.Types;
-  const [result] = await Credit.aggregate([
-    { $match: { executive_id: new ObjectId(executive) } },
-    { $sort: { _id: -1 } },
-    { $facet: {
-      items: [
-        ...(after ? [{ $match: { _id: { $lt: new ObjectId(after) } } }] : []),
-        { $limit: limit + 1 },
-        { $project: {
-          onboarding_id: 1, lead_id: 1, restaurant_name: 1, executive_name: 1,
-          commission_month: 1, commission_amount_paise: 1, credited_at: 1,
-        } },
-      ],
-      totals: [{ $group: {
-        _id: null,
-        total_commission_paise: { $sum: '$commission_amount_paise' },
-        commission_count: { $sum: 1 },
-        missing_amount_count: { $sum: { $cond: [{ $isNumber: '$commission_amount_paise' }, 0, 1] } },
-      } }],
-    } },
+  const owner = new ObjectId(executive);
+  const scope = { executive_id: owner, ...(month && { commission_month: month }) };
+  const [[result], counts, payments] = await Promise.all([
+    Credit.aggregate([
+      { $match: scope },
+      { $sort: { _id: -1 } },
+      { $lookup: {
+        from: Ledger.collection.name, localField: '_id', foreignField: 'commission_id', as: 'ledger_summary',
+        pipeline: [{ $group: {
+          _id: null,
+          paid: { $sum: { $cond: [{ $eq: ['$type', 'PAYMENT'] }, '$amount_paise', 0] } },
+          reversed: { $sum: { $cond: [{ $eq: ['$type', 'REVERSAL'] }, '$amount_paise', 0] } },
+          reversed_at: { $max: { $cond: [{ $eq: ['$type', 'REVERSAL'] }, '$event_at', null] } },
+        } }],
+      } },
+      { $set: { ledger_summary: { $first: '$ledger_summary' } } },
+      { $set: {
+        paid_paise: { $ifNull: ['$ledger_summary.paid', 0] },
+        reversed_paise: { $ifNull: ['$ledger_summary.reversed', 0] },
+        reversed_at: { $ifNull: ['$ledger_summary.reversed_at', null] },
+      } },
+      { $set: { net_earned_paise: { $subtract: [{ $ifNull: ['$commission_amount_paise', 0] }, '$reversed_paise'] } } },
+      { $set: {
+        outstanding_paise: { $max: [0, { $subtract: ['$net_earned_paise', '$paid_paise'] }] },
+        overpaid_paise: { $max: [0, { $subtract: ['$paid_paise', '$net_earned_paise'] }] },
+      } },
+      { $facet: {
+        items: [
+          ...(after ? [{ $match: { _id: { $lt: new ObjectId(after) } } }] : []),
+          { $limit: limit + 1 },
+          { $project: {
+            onboarding_id: 1, lead_id: 1, restaurant_name: 1, executive_name: 1,
+            commission_month: 1, commission_amount_paise: 1, credited_at: 1,
+            paid_paise: 1, outstanding_paise: 1, reversed_paise: 1, reversed_at: 1,
+          } },
+        ],
+        totals: [{ $group: {
+          _id: null,
+          total_commission_paise: { $sum: '$commission_amount_paise' },
+          commission_count: { $sum: 1 },
+          net_earned_paise: { $sum: '$net_earned_paise' },
+          paid_paise: { $sum: '$paid_paise' },
+          outstanding_paise: { $sum: '$outstanding_paise' },
+          overpaid_paise: { $sum: '$overpaid_paise' },
+          reversal_count: { $sum: { $cond: [{ $gt: ['$reversed_paise', 0] }, 1, 0] } },
+          missing_amount_count: { $sum: { $cond: [{ $isNumber: '$commission_amount_paise' }, 0, 1] } },
+        } }],
+      } },
+    ]),
+    Claim.aggregate([
+      { $match: { executive_id: owner, ...claimPeriod(month) } },
+      { $group: { _id: '$onboarding_id' } },
+      { $lookup: { from: Onboarding.collection.name, localField: '_id', foreignField: '_id', as: 'review' } },
+      { $unwind: '$review' },
+      { $match: { 'review.status': { $in: ['REJECTED', 'SUBMITTED', 'CORRECTION_REQUIRED'] } } },
+      { $group: { _id: '$review.status', count: { $sum: 1 } } },
+    ]),
+    Ledger.find({ ...scope, type: 'PAYMENT', ...(payment_after && { _id: { $lt: payment_after } }) })
+      .select('commission_id commission_month amount_paise reference event_at').sort({ _id: -1 }).limit(limit + 1).lean(),
   ]);
   
   const { total_commission_paise = 0, commission_count = 0, missing_amount_count = 0 } = result.totals[0] ?? {};
@@ -407,8 +464,22 @@ async function mobileCommissions(executive, { after, limit }) {
     ? await Lead.find({ _id: { $in: missingNames } }).select('name').lean()
     : [];
   const names = new Map(leads.map(lead => [String(lead._id), lead.name]));
+  const totals = result.totals[0] ?? {};
+  const statusCounts = new Map(counts.map(row => [row._id, row.count]));
+  const paymentPage = payments.slice(0, limit);
   return {
     currency: 'INR',
+    month: month ?? null,
+    summary: {
+      net_earned_paise: totals.net_earned_paise ?? 0,
+      paid_paise: totals.paid_paise ?? 0,
+      outstanding_paise: totals.outstanding_paise ?? 0,
+      overpaid_paise: totals.overpaid_paise ?? 0,
+      approved_count: commission_count - (totals.reversal_count ?? 0),
+      pending_count: (statusCounts.get('SUBMITTED') ?? 0) + (statusCounts.get('CORRECTION_REQUIRED') ?? 0),
+      rejected_count: statusCounts.get('REJECTED') ?? 0,
+      reversal_count: totals.reversal_count ?? 0,
+    },
     total_commission_paise,
     commission_count,
     missing_amount_count,
@@ -418,8 +489,13 @@ async function mobileCommissions(executive, { after, limit }) {
       executive_name: item.executive_name ?? null,
       commission_month: item.commission_month ?? null,
       commission_amount_paise: item.commission_amount_paise ?? null,
+      status: item.reversed_at ? 'REVERSED' : 'EARNED',
     })),
     next_cursor: result.items.length > limit ? page.at(-1)._id : null,
+    payment_history: {
+      items: paymentPage.map(item => ({ ...item, status: 'PAID' })),
+      next_cursor: payments.length > limit ? paymentPage.at(-1)._id : null,
+    },
   };
 }
 

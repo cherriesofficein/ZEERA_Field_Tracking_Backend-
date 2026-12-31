@@ -59,9 +59,27 @@ const credit = new Schema({
   commission_month: { type: String, match: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/ },
   commission_amount_paise: { type: Number, min: 1, validate: Number.isSafeInteger },
   remarks: String,
+  revision: { type: Number, default: 0, select: false },
 }, { collection: 'commission_events', versionKey: false });
 credit.index({ executive_id: 1, onboarding_id: 1 });
 credit.index({ executive_id: 1, _id: -1 });
+credit.index({ executive_id: 1, commission_month: 1, _id: -1 });
+claim.index({ executive_id: 1, createdAt: 1 });
+
+const ledger = new Schema({
+  commission_id: id('OnboardingCommissionEvent'),
+  executive_id: id('Employee'),
+  commission_month: String,
+  type: { type: String, enum: ['PAYMENT', 'REVERSAL'], required: true },
+  amount_paise: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
+  reference: String,
+  reason: String,
+  event_at: { type: Date, required: true },
+  request_id: { type: String, required: true, unique: true },
+}, { collection: 'commission_ledger', versionKey: false });
+ledger.index({ commission_id: 1, type: 1 });
+ledger.index({ commission_id: 1 }, { unique: true, partialFilterExpression: { type: 'REVERSAL' } });
+ledger.index({ executive_id: 1, type: 1, commission_month: 1, _id: -1 });
 
 module.exports = {
   Onboarding: model('Onboarding', schema),
@@ -69,4 +87,5 @@ module.exports = {
   Audit: model('OnboardingAudit', audit),
   Event: model('PartnerIntegrationEvent', event),
   Credit: model('OnboardingCommissionEvent', credit),
+  Ledger: model('CommissionLedgerEntry', ledger),
 };

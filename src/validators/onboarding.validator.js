@@ -8,6 +8,7 @@ const ref = z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/);
 const reason = z.string().trim().min(1).max(500);
 const status = z.enum(['SUBMITTED', 'CORRECTION_REQUIRED', 'REJECTED', 'APPROVED']);
 const page = { after: id.optional(), limit: z.coerce.number().int().min(1).max(100).default(25) };
+const month = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/);
 
 function parse(schema, input) {
   const result = schema.safeParse(input);
@@ -18,6 +19,7 @@ function parse(schema, input) {
 module.exports = {
   parse, id,
   page: z.strictObject(page),
+  commissions: z.strictObject({ ...page, month: month.optional(), payment_after: id.optional() }),
   link: z.strictObject({ lead_id: id, application_ref: ref }),
   list: z.strictObject({ ...page, status: status.optional(), executive_id: id.optional() }),
   review: z.discriminatedUnion('decision', [
@@ -26,7 +28,7 @@ module.exports = {
       claim_id: id,
       executive_name: z.string().trim().min(1).max(120).optional(),
       restaurant_name: z.string().trim().min(1).max(160).optional(),
-      commission_month: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
+      commission_month: month,
       commission_amount_paise: z.number().int().positive(),
       remarks: z.string().trim().max(500).optional(),
     }),

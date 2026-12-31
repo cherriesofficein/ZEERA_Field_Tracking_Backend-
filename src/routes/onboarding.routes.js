@@ -28,7 +28,7 @@ admin.post('/onboardings/:id/review', async (req, res) =>
 mobile.get('/onboardings', guards, async (req, res) =>
   send(res, await service.mobileList(req.auth.employee._id, parse(rules.page, req.query))));
 mobile.get('/commissions', guards, async (req, res) =>
-  send(res, await service.mobileCommissions(req.auth.employee._id, parse(rules.page, req.query))));
+  send(res, await service.mobileCommissions(req.auth.employee._id, parse(rules.commissions, req.query))));
 mobile.post('/onboardings/link', guards, async (req, res) =>
   send(res, await service.link(req.app.locals.partner, req.auth.employee._id, parse(rules.link, req.body))));
 
