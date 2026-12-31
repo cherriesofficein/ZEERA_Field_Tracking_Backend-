@@ -28,7 +28,7 @@ async function fetchSelfie(config, asset) {
 }
 async function registrationSelfie(config, id) {
   const row = await Registration.findById(id).select('+selfie_asset').lean();
-  if (!row) throw new ApiError(404, 'NOT_FOUND', 'Registration not found.');
+  if (!row?.selfie_asset) throw new ApiError(404, 'NOT_FOUND', 'Registration photo not found.');
   return fetchSelfie(config, row.selfie_asset);
 }
 async function getIssuedCard(executiveId) {

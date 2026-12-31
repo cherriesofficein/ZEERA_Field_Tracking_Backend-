@@ -2,7 +2,7 @@
 
 ## Node.js field backend
 
-62 explicitly declared method and path combinations. Paths include the mounted /api/v1 prefix. Braces mark path parameters.
+63 explicitly declared method and path combinations. Paths include the mounted /api/v1 prefix. Braces mark path parameters.
 
 ```plaintext
 /
@@ -31,7 +31,9 @@
         │   │   │   └── POST
         │   │   └── POST
         │   ├── /profile
-        │   │   └── GET
+        │   │   ├── GET
+        │   │   └── /image
+        │   │       └── GET
         │   └── /logout
         │       └── POST
         ├── /admin

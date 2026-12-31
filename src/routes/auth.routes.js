@@ -79,17 +79,26 @@ router.post('/login',loginLimit,(req,res,next)=>{
 });
 const { authenticate } = require('../middlewares/auth.middleware');
 const { revokeSession } = require('../services/session.service');
+const { registrationSelfie } = require('../services/card.service');
+const profileImagePath = '/profile/image';
 router.get('/profile', authenticate, (req,res)=>{
   const employee = req.auth.employee;
   res.json({success:true,data:{
     executive_id:employee.employeeId,full_name:employee.fullName,
     mobile_number:employee.mobile,email:employee.email,
     account_status:employee.status,last_login_at:employee.last_login_at ?? req.auth.verifiedAt,
+    executive_image_path: employee.registration ? '/api/v1/auth' + profileImagePath : null,
   },requestId:res.locals.requestId});
 });  
 router.post('/logout', authenticate, async(req,res)=>{
   await revokeSession(req.auth.sessionId,req.auth.employee._id);
   res.json({success:true,data:{loggedOut:true},requestId:res.locals.requestId});
+});
+router.get(profileImagePath, authenticate, async (req, res) => {
+  const registrationId = req.auth.employee.registration;
+  if (!registrationId) throw new ApiError(404, 'PROFILE_IMAGE_NOT_FOUND', 'Profile image not found.');
+  const photo = await registrationSelfie(req.app.locals.auth, registrationId);
+  res.set('Cache-Control', 'private, no-store').type('jpeg').send(photo);
 });
 module.exports=router;
 
