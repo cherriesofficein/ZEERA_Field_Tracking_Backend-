@@ -399,6 +399,7 @@ async function mobileCommissions(executive, { after, limit }) {
       } }],
     } },
   ]);
+  
   const { total_commission_paise = 0, commission_count = 0, missing_amount_count = 0 } = result.totals[0] ?? {};
   const page = result.items.slice(0, limit);
   const missingNames = page.filter(item => !item.restaurant_name).map(item => item.lead_id);
